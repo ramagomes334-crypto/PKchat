@@ -18,9 +18,13 @@ export default defineConfig(() => {
           name: 'PK Chat — Pesan Instan Modern',
           short_name: 'PK Chat',
           description: 'Aplikasi chatting modern real-time dengan enkripsi end-to-end, grup, status 24 jam, dan panggilan WebRTC.',
+          lang: 'id',
           theme_color: '#059669',
           background_color: '#0B1014',
           display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          prefer_related_applications: false,
+          categories: ['communication', 'social'],
           start_url: '/',
           scope: '/',
           icons: [

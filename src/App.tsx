@@ -22,11 +22,13 @@ import {
   Lock,
   MessageCircle,
   MessageSquarePlus,
+  Moon,
   MoreVertical,
   Phone,
   Pin,
   Search,
   Settings,
+  Sparkles,
   Star,
   Trash2,
   UserPlus,
@@ -47,6 +49,7 @@ import {
   markAllNotificationsRead,
   playNotificationChime,
   sendBrowserNotification,
+  sendMessage,
   updateMemberConversationPref,
   uploadMediaFile,
   verifyPasswordClient,
@@ -67,7 +70,7 @@ import type {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider, useToast } from './components/ToastProvider';
 import { Avatar, PKLogo } from './components/PKLogo';
-import { OfflineIndicator } from './components/PWAInstallButton';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { AuthView } from './components/AuthView';
 import { ChatRoom } from './components/ChatRoom';
 import { ChatInfoDrawer } from './components/ChatInfoDrawer';
@@ -76,6 +79,7 @@ import { CommunitiesView } from './components/CommunitiesView';
 import { CallsView } from './components/CallsView';
 import { SettingsView } from './components/SettingsView';
 import { ActiveCallSession, CallOverlay } from './components/CallOverlay';
+import { AIAssistantPanel } from './components/AIAssistantPanel';
 
 const DEFAULT_SETTINGS: UserSettings = {
   uid: '',
@@ -133,6 +137,16 @@ function PKChatApp() {
   const [appLocked, setAppLocked] = useState(false);
   const [pinUnlockInput, setPinUnlockInput] = useState('');
   const [pinUnlockError, setPinUnlockError] = useState('');
+
+  // PK AI & Do Not Disturb (Mode Fokus)
+  const [showAiPanel, setShowAiPanel] = useState(false);
+  const [dndMode, setDndMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pk_chat_dnd') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   // Core Data Collections
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -577,6 +591,7 @@ function PKChatApp() {
 
   // Sound & Browser notification on incoming unread notification
   useEffect(() => {
+    if (dndMode) return;
     if (notifications.length > 0 && !notifications[0].isRead) {
       const latest = notifications[0];
       const shouldNotify =
@@ -589,7 +604,23 @@ function PKChatApp() {
         sendBrowserNotification(latest.title, latest.body, latest.id);
       }
     }
-  }, [notifications[0]?.id]);
+  }, [notifications[0]?.id, dndMode]);
+
+  const toggleDndMode = () => {
+    setDndMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pk_chat_dnd', next ? '1' : '0');
+      } catch {
+        // Ignore
+      }
+      showToast(
+        next ? 'Mode Fokus (Jangan Ganggu) aktif — suara & popup dibisukan' : 'Mode Fokus dimatikan',
+        'info'
+      );
+      return next;
+    });
+  };
 
   const contactsByUid = useMemo(() => {
     const map: Record<string, Contact> = {};
@@ -830,7 +861,7 @@ function PKChatApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white dark:bg-[#0B1014]">
+      <div className="h-dvh w-full overflow-hidden flex items-center justify-center bg-white dark:bg-[#0B1014]">
         <div className="flex flex-col items-center gap-3">
           <PKLogo size={46} />
           <p className="text-xs text-slate-500 dark:text-slate-400">Memuat PK Chat...</p>
@@ -851,7 +882,7 @@ function PKChatApp() {
 
   if (!myProfile) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white dark:bg-[#0B1014]">
+      <div className="h-dvh w-full overflow-hidden flex items-center justify-center bg-white dark:bg-[#0B1014]">
         <div className="flex flex-col items-center gap-3">
           <PKLogo size={46} />
           <p className="text-xs text-slate-500 dark:text-slate-400">Menyiapkan ruang obrolan PK Chat...</p>
@@ -892,17 +923,17 @@ function PKChatApp() {
   const isMobileChatOpen = Boolean(activeConvId && activeTab === 'chats');
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col lg:flex-row bg-white dark:bg-[#0B1014] text-slate-900 dark:text-slate-100">
+    <div className="h-dvh w-full max-w-full overflow-hidden flex flex-col lg:flex-row bg-white dark:bg-[#0B1014] text-slate-900 dark:text-slate-100">
       <OfflineIndicator />
 
       {/* Desktop Navigation Rail */}
-      <nav className="hidden lg:flex w-[72px] shrink-0 flex-col items-center justify-between py-4 border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E151B]">
-        <div className="flex flex-col items-center gap-4">
+      <nav className="hidden lg:flex w-[72px] shrink-0 flex-col items-center justify-between py-3.5 border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E151B]">
+        <div className="flex flex-col items-center gap-3">
           <button onClick={() => setActiveTab('chats')} title="PK Chat">
             <PKLogo size={36} showWordmark={false} />
           </button>
 
-          <div className="mt-4 flex flex-col items-center gap-2">
+          <div className="mt-2 flex flex-col items-center gap-1.5">
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -911,7 +942,7 @@ function PKChatApp() {
                   if (item.id !== 'chats') setShowInfoDrawer(false);
                 }}
                 title={item.label}
-                className={`relative w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${
+                className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-colors ${
                   activeTab === item.id
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800'
@@ -925,39 +956,57 @@ function PKChatApp() {
                 ) : null}
               </button>
             ))}
+            <button
+              onClick={() => setShowAiPanel(true)}
+              title="PK AI (Gratis)"
+              className="w-11 h-11 rounded-2xl flex items-center justify-center text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors"
+            >
+              <Sparkles className="w-5 h-5" />
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-2">
+          <button
+            onClick={toggleDndMode}
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-colors ${
+              dndMode
+                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+            }`}
+            title={dndMode ? 'Mode Fokus Aktif (Klik untuk Matikan)' : 'Aktifkan Mode Fokus / Jangan Ganggu'}
+          >
+            <Moon className="w-4 h-4" />
+          </button>
           {appLockHash && (
             <button
               onClick={() => setAppLocked(true)}
-              className="w-11 h-11 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+              className="w-10 h-10 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
               title="Kunci Layar Aplikasi"
             >
-              <Lock className="w-5 h-5" />
+              <Lock className="w-4 h-4" />
             </button>
           )}
           <button
             onClick={handleOpenSavedMessages}
-            className="w-11 h-11 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            className="w-10 h-10 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
             title="Catatan Tersimpan"
           >
-            <Bookmark className="w-5 h-5" />
+            <Bookmark className="w-4 h-4" />
           </button>
           <button
             onClick={handleOpenGlobalStarred}
-            className="w-11 h-11 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            className="w-10 h-10 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
             title="Pesan Berbintang"
           >
-            <Star className="w-5 h-5" />
+            <Star className="w-4 h-4" />
           </button>
           <button
             onClick={() => setShowNotificationsModal(true)}
-            className="relative w-11 h-11 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            className="relative w-10 h-10 rounded-2xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
             title="Notifikasi"
           >
-            <Bell className="w-5 h-5" />
+            <Bell className="w-4 h-4" />
             {unreadNotifs > 0 && (
               <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-500" />
             )}
@@ -973,21 +1022,29 @@ function PKChatApp() {
 
       {/* Mobile Top Header (Hidden when inside a chat room) */}
       {!isMobileChatOpen && (
-        <header className="lg:hidden h-14 px-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111820] flex items-center justify-between gap-3 shrink-0 pt-safe">
-          <PKLogo size={30} />
-          <div className="flex items-center gap-1">
+        <header className="lg:hidden h-14 px-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111820] flex items-center justify-between gap-2 shrink-0 pt-safe">
+          <PKLogo size={28} />
+          <div className="flex items-center gap-0.5">
+            <button
+              onClick={() => setShowAiPanel(true)}
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+              aria-label="PK AI Gratis"
+              title="PK AI"
+            >
+              <Sparkles className="w-5 h-5" />
+            </button>
             <button
               onClick={() => {
                 setActiveTab('chats');
                 setShowMobileSearch(!showMobileSearch);
               }}
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300"
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300"
               aria-label="Pencarian"
             >
               <Search className="w-5 h-5" />
             </button>
             <label
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer"
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer"
               aria-label="Kamera"
             >
               <Camera className="w-5 h-5" />
@@ -1001,7 +1058,7 @@ function PKChatApp() {
             </label>
             <button
               onClick={() => setShowNewChatModal(true)}
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-emerald-600"
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-emerald-600"
               aria-label="Pesan baru"
             >
               <MessageSquarePlus className="w-5 h-5" />
@@ -1009,13 +1066,32 @@ function PKChatApp() {
             <div className="relative">
               <button
                 onClick={() => setShowHeaderMenu(!showHeaderMenu)}
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300"
+                className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300"
                 aria-label="Menu tambahan"
               >
                 <MoreVertical className="w-5 h-5" />
               </button>
               {showHeaderMenu && (
-                <div className="absolute right-0 top-12 z-50 w-48 rounded-2xl bg-white dark:bg-[#1A242D] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 text-xs">
+                <div className="absolute right-0 top-12 z-50 w-56 rounded-2xl bg-white dark:bg-[#1A242D] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 text-xs">
+                  <PWAInstallButton menuItem onActionDone={() => setShowHeaderMenu(false)} />
+                  <button
+                    onClick={() => {
+                      setShowAiPanel(true);
+                      setShowHeaderMenu(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                  >
+                    PK AI · Asisten Gratis
+                  </button>
+                  <button
+                    onClick={() => {
+                      toggleDndMode();
+                      setShowHeaderMenu(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    {dndMode ? 'Matikan Mode Fokus (DND)' : 'Aktifkan Mode Fokus (DND)'}
+                  </button>
                   <button
                     onClick={() => {
                       handleOpenSavedMessages();
@@ -1093,7 +1169,7 @@ function PKChatApp() {
           <aside
             className={`${
               isMobileChatOpen ? 'hidden lg:flex' : 'flex'
-            } w-full lg:w-[360px] shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111820] h-full`}
+            } w-full lg:w-[360px] min-w-0 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111820] h-full overflow-hidden`}
           >
             {/* Desktop Sidebar Header */}
             <div className="hidden lg:flex h-14 px-4 border-b border-slate-200 dark:border-slate-800 items-center justify-between shrink-0">
@@ -1138,7 +1214,7 @@ function PKChatApp() {
               </div>
             </div>
 
-            <div className="px-3 py-2 flex items-center gap-1 overflow-x-auto bg-slate-50 dark:bg-[#0E151B] border-b border-slate-100 dark:border-slate-800">
+            <div className="px-3 py-2 flex flex-wrap items-center gap-1 bg-slate-50 dark:bg-[#0E151B] border-b border-slate-100 dark:border-slate-800">
               {[
                 { id: 'all', label: 'Semua' },
                 { id: 'unread', label: 'Belum Dibaca' },
@@ -1148,7 +1224,7 @@ function PKChatApp() {
                 <button
                   key={tab.id}
                   onClick={() => setChatFilter(tab.id as any)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                     chatFilter === tab.id
                       ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -1160,7 +1236,7 @@ function PKChatApp() {
             </div>
 
             {/* Conversation List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70 pb-20 lg:pb-0">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-slate-100 dark:divide-slate-800/70 pb-4 lg:pb-0">
               {sortedConversations.length === 0 ? (
                 <div className="p-8 text-center">
                   <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center mb-3">
@@ -1344,7 +1420,7 @@ function PKChatApp() {
         {/* Primary Right / Main Panel */}
         {activeTab === 'chats' ? (
           activeConv ? (
-            <div className={`${isMobileChatOpen ? 'flex' : 'hidden lg:flex'} flex-1 min-w-0 h-full`}>
+            <div className={`${isMobileChatOpen ? 'flex' : 'hidden lg:flex'} flex-1 min-w-0 h-full overflow-hidden`}>
               <ChatRoom
                 conv={activeConv}
                 allConversations={conversations}
@@ -1412,6 +1488,13 @@ function PKChatApp() {
                   >
                     <MessageSquarePlus className="w-4 h-4" />
                     Mulai Percakapan Baru
+                  </button>
+                  <button
+                    onClick={() => setShowAiPanel(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    Tanya PK AI (Gratis)
                   </button>
                   <button
                     onClick={handleOpenSavedMessages}
@@ -1502,7 +1585,7 @@ function PKChatApp() {
       {/* New Chat Modal (Private Contact-First Discovery) */}
       {showNewChatModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xl">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                 Mulai Percakapan Baru
@@ -1665,7 +1748,7 @@ function PKChatApp() {
       {/* Notifications Drawer Modal */}
       {showNotificationsModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xl">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-base font-bold">Pusat Notifikasi</h3>
               <div className="flex items-center gap-1.5">
@@ -1725,7 +1808,7 @@ function PKChatApp() {
       {/* Global Starred Messages Modal */}
       {showStarredModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xl">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
@@ -1790,6 +1873,40 @@ function PKChatApp() {
         }
         onClose={() => setActiveCall(null)}
       />
+
+      {/* PK AI Assistant Panel */}
+      {showAiPanel && (
+        <AIAssistantPanel
+          myUid={myProfile.uid}
+          myDisplayName={myProfile.displayName}
+          onClose={() => setShowAiPanel(false)}
+          onSaveToNotes={async (text) => {
+            try {
+              const convId = await getOrCreateSavedMessagesConversation(myProfile);
+              await sendMessage({
+                conv: {
+                  id: convId,
+                  type: 'private',
+                  title: 'Catatan Tersimpan',
+                  memberUids: [myProfile.uid],
+                  adminUids: [myProfile.uid],
+                  createdBy: myProfile.uid,
+                  disappearingSeconds: 0,
+                  onlyAdminsCanSend: false,
+                  onlyAdminsCanEditInfo: false,
+                },
+                sender: myProfile,
+                peerProfile: null,
+                type: 'text',
+                text,
+              });
+              showToast('Disimpan ke Catatan Tersimpan', 'success');
+            } catch {
+              showToast('Gagal menyimpan ke Catatan Tersimpan', 'error');
+            }
+          }}
+        />
+      )}
 
       {/* App Lock PIN Overlay */}
       {appLockHash && appLocked && (

@@ -32,6 +32,7 @@ import {
 } from '../lib/chatService';
 import { ensureE2EEKeyPair } from '../lib/e2ee';
 import { Avatar, PKLogo } from './PKLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 import { useToast } from './ToastProvider';
 
 interface AuthViewProps {
@@ -307,7 +308,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   if (creatingUsernameAccount) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#0B1014] flex items-center justify-center p-4">
+      <div className="h-dvh w-full overflow-hidden bg-slate-50 dark:bg-[#0B1014] flex items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3 text-center">
           <PKLogo size={46} />
           <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -320,8 +321,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   if (firebaseUser && needsOnboarding) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#0B1014] flex items-center justify-center p-4">
-        <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 shadow-sm p-6 sm:p-8">
+      <div className="h-dvh w-full overflow-hidden bg-slate-50 dark:bg-[#0B1014] flex items-center justify-center p-3 sm:p-4">
+        <div className="w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 shadow-sm p-5 sm:p-7">
           <div className="flex items-center justify-between mb-6">
             <PKLogo size={34} />
             <div className="flex items-center gap-3">
@@ -526,7 +527,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0B1014] flex flex-col lg:flex-row">
+    <div className="h-dvh w-full overflow-hidden bg-slate-50 dark:bg-[#0B1014] flex flex-col lg:flex-row">
       {/* Showcase Column */}
       <div className="hidden lg:flex lg:w-[48%] bg-emerald-700 dark:bg-[#0D1F18] text-white p-12 flex-col justify-between relative overflow-hidden">
         <div className="relative z-10">
@@ -561,20 +562,20 @@ export const AuthView: React.FC<AuthViewProps> = ({
       </div>
 
       {/* Interactive Login / Register Column */}
-      <div className="flex-1 flex items-center justify-center p-5 sm:p-8">
-        <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 shadow-sm p-6 sm:p-8">
-          <div className="lg:hidden mb-6">
-            <PKLogo size={36} />
+      <div className="flex-1 flex items-center justify-center p-3 sm:p-6 overflow-hidden">
+        <div className="w-full max-w-md max-h-[96dvh] overflow-y-auto rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-7">
+          <div className="lg:hidden mb-3 sm:mb-6">
+            <PKLogo size={32} />
           </div>
 
-          <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
             {authTab === 'login'
               ? 'Masuk ke PK Chat'
               : authTab === 'register'
               ? 'Buat Akun Baru'
               : 'Reset Kata Sandi'}
           </h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
             {authTab === 'forgot'
               ? 'Masukkan email terdaftar untuk menerima tautan pemulihan.'
               : authTab === 'register'
@@ -582,7 +583,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               : 'Masuk memakai username & kata sandi, email, atau akun Google.'}
           </p>
 
-          <div className="mt-5 flex gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 mb-4">
+          <div className="mt-3.5 sm:mt-5 flex gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 mb-3 sm:mb-4">
             <button
               type="button"
               onClick={() => {
@@ -763,7 +764,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </button>
           </form>
 
-          <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
+          <div className="my-3.5 sm:my-5 flex items-center gap-3 text-xs text-slate-400">
             <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
             <span>atau</span>
             <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
@@ -795,6 +796,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </svg>
             Lanjutkan dengan Google
           </button>
+
+          <div className="mt-2.5 sm:mt-3">
+            <PWAInstallButton compact />
+          </div>
         </div>
       </div>
     </div>

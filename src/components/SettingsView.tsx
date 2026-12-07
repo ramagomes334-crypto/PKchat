@@ -343,7 +343,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-white dark:bg-[#111820]">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden bg-white dark:bg-[#111820]">
       <div className="p-4 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">

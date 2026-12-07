@@ -331,7 +331,7 @@ export const ChatInfoDrawer: React.FC<ChatInfoDrawerProps> = ({
   const availableContactsToAdd = contacts.filter((c) => !conv.memberUids.includes(c.contactUid));
 
   return (
-    <aside className="w-full lg:w-[340px] shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111820] flex flex-col h-full overflow-y-auto">
+    <aside className="w-full lg:w-[340px] shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111820] flex flex-col h-full overflow-y-auto overflow-x-hidden">
       <div className="h-14 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
         <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
           {isSelfChat ? 'Info Catatan Tersimpan' : isGroup ? 'Info Grup' : 'Info Kontak'}

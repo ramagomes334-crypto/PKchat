@@ -15,6 +15,7 @@ import {
   Plus,
   Send,
   Shield,
+  Sparkles,
   Trash2,
   Type,
   Video,
@@ -28,6 +29,7 @@ import {
   sendMessage,
   uploadMediaFile,
 } from '../lib/chatService';
+import { runPkAiAssist } from '../lib/aiService';
 import type { Contact, StatusPost, StatusView as StatusViewDoc, UserProfile } from '../types/chat';
 import { Avatar } from './PKLogo';
 import { useToast } from './ToastProvider';
@@ -62,6 +64,7 @@ export const StatusView: React.FC<StatusViewProps> = ({
   const [privacy, setPrivacy] = useState<'all' | 'contacts' | 'except'>('all');
   const [hiddenUids, setHiddenUids] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [generatingAiCaption, setGeneratingAiCaption] = useState(false);
 
   const [playlist, setPlaylist] = useState<StatusPost[]>([]);
   const [playlistIndex, setPlaylistIndex] = useState(0);
@@ -241,7 +244,7 @@ export const StatusView: React.FC<StatusViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-white dark:bg-[#111820]">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden bg-white dark:bg-[#111820]">
       <div className="p-4 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -439,34 +442,55 @@ export const StatusView: React.FC<StatusViewProps> = ({
             )}
 
             {creatorType === 'text' && (
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  {BG_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setBgColor(c)}
-                      className={`w-6 h-6 rounded-full transition-transform ${
-                        bgColor === c ? 'scale-110 ring-2 ring-offset-2 ring-emerald-500' : ''
-                      }`}
-                      style={{ backgroundColor: c }}
-                    />
-                  ))}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {BG_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setBgColor(c)}
+                        className={`w-6 h-6 rounded-full transition-transform ${
+                          bgColor === c ? 'scale-110 ring-2 ring-offset-2 ring-emerald-500' : ''
+                        }`}
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {QUICK_EMOJIS.slice(0, 5).map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => setEmoji(emoji === em ? '' : em)}
+                        className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center ${
+                          emoji === em ? 'bg-emerald-100 dark:bg-emerald-900' : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  {QUICK_EMOJIS.slice(0, 5).map((em) => (
-                    <button
-                      key={em}
-                      type="button"
-                      onClick={() => setEmoji(emoji === em ? '' : em)}
-                      className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center ${
-                        emoji === em ? 'bg-emerald-100 dark:bg-emerald-900' : 'hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {em}
-                    </button>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  disabled={generatingAiCaption}
+                  onClick={async () => {
+                    setGeneratingAiCaption(true);
+                    try {
+                      const res = await runPkAiAssist({ mode: 'status-caption', text: caption });
+                      if (res.result) setCaption(res.result);
+                    } catch (err: any) {
+                      showToast(err?.message || 'Gagal membuat ide status AI', 'error');
+                    } finally {
+                      setGeneratingAiCaption(false);
+                    }
+                  }}
+                  className="w-full py-2 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {generatingAiCaption ? 'Menulis ide status...' : 'Ide Caption Status AI (Gratis)'}
+                </button>
               </div>
             )}
 

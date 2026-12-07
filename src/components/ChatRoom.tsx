@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import {
   ArrowLeft,
+  AudioLines,
   BarChart2,
   Camera,
   Check,
@@ -31,14 +32,17 @@ import {
   Search,
   Send,
   Smile,
+  Sparkles,
   Square,
   Star,
   Trash2,
   Video,
+  Wand2,
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { decryptMessageText } from '../lib/e2ee';
+import { runPkAiAssist } from '../lib/aiService';
 import {
   deleteMessageForAll,
   deleteMessageForMe,
@@ -141,21 +145,47 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [forwardMsgs, setForwardMsgs] = useState<Message[] | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  // Voice recording & scroll helpers
+  // Voice recording, dictation, AI & scroll helpers
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [dictating, setDictating] = useState(false);
+  const [showAiMenu, setShowAiMenu] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [aiTranslation, setAiTranslation] = useState<{ sender: string; text: string } | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const voiceCancelledRef = useRef(false);
+  const recognitionRef = useRef<any>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+
   const isGroup = conv.type === 'group';
   const isAdmin = conv.adminUids?.includes(myProfile.uid);
   const cannotSendInGroup = isGroup && conv.onlyAdminsCanSend && !isAdmin;
+
+  useEffect(() => {
+    setAiSuggestions([]);
+    setAiSummary(null);
+    setAiTranslation(null);
+    setShowAiMenu(false);
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      setDictating(false);
+    }
+  }, [conv.id]);
 
   // Subscribe to messages
   useEffect(() => {
@@ -626,8 +656,114 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     showToast('Riwayat chat diunduh (.txt)', 'success');
   };
 
+  const getRecentPlainMessages = (limitCount = 20) =>
+    visibleMessages
+      .filter((m) => !m.deletedForAll && m.type === 'text')
+      .slice(-limitCount)
+      .map((m) => ({
+        sender: m.senderUid === myProfile.uid ? 'Saya' : m.senderName,
+        text: decryptedMap[m.id] || m.text || '',
+      }))
+      .filter((m) => m.text.trim().length > 0);
+
+  const handleSummarizeChat = async () => {
+    const recent = getRecentPlainMessages(28);
+    if (recent.length === 0) {
+      showToast('Belum ada pesan teks untuk diringkas', 'info');
+      return;
+    }
+    setAiLoading(true);
+    try {
+      const res = await runPkAiAssist({ mode: 'summarize', messages: recent });
+      if (res.result) setAiSummary(res.result);
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal meringkas percakapan', 'error');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleSmartReply = async () => {
+    const recent = getRecentPlainMessages(8);
+    if (recent.length === 0) {
+      showToast('Belum ada pesan terbaru untuk saran balasan', 'info');
+      return;
+    }
+    setAiLoading(true);
+    try {
+      const res = await runPkAiAssist({ mode: 'smart-reply', messages: recent });
+      if (res.suggestions?.length) {
+        setAiSuggestions(res.suggestions);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal membuat saran balasan AI', 'error');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleTransformDraft = async (mode: 'polish' | 'casual' | 'translate-en') => {
+    if (!inputText.trim()) {
+      showToast('Ketik pesan dulu sebelum diubah dengan AI', 'info');
+      return;
+    }
+    setAiLoading(true);
+    try {
+      const res = await runPkAiAssist({ mode, text: inputText });
+      if (res.result) {
+        handleInputChange(res.result);
+        setShowAiMenu(false);
+        showToast('Teks diperbarui oleh PK AI', 'success');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal memproses teks dengan AI', 'error');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleToggleDictation = () => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('Browser Anda tidak mendukung dikte suara gratis.', 'info');
+      return;
+    }
+    if (dictating && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      setDictating(false);
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'id-ID';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event: any) => {
+        const transcript = event.results?.[0]?.[0]?.transcript || '';
+        if (transcript) {
+          handleInputChange(inputText ? `${inputText.trim()} ${transcript}` : transcript);
+        }
+      };
+      rec.onerror = () => {
+        setDictating(false);
+        showToast('Dikte suara gagal atau izin mikrofon ditolak', 'error');
+      };
+      rec.onend = () => setDictating(false);
+      recognitionRef.current = rec;
+      rec.start();
+      setDictating(true);
+      showToast('Silakan bicara (Bahasa Indonesia)...', 'info');
+    } catch {
+      setDictating(false);
+    }
+  };
+
   return (
-    <div className="flex-1 flex flex-col h-full min-w-0 bg-[#F4F7F5] dark:bg-[#0D1419]">
+    <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-[#F4F7F5] dark:bg-[#0D1419]">
       {/* Chat Header */}
       <header className="h-14 px-3 sm:px-4 bg-white dark:bg-[#111820] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -707,6 +843,15 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               </button>
             </>
           )}
+          <button
+            onClick={handleSummarizeChat}
+            disabled={aiLoading}
+            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 disabled:opacity-50"
+            aria-label="Ringkas chat dengan AI"
+            title="Ringkas Percakapan (PK AI)"
+          >
+            <Sparkles className="w-4 h-4" />
+          </button>
           <button
             onClick={handleExportChat}
             className="hidden sm:flex min-w-[40px] min-h-[40px] rounded-xl items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -789,6 +934,31 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         </div>
       )}
 
+      {/* AI Summary / Translation Banner */}
+      {(aiSummary || aiTranslation) && (
+        <div className="px-4 py-2.5 bg-emerald-50/90 dark:bg-emerald-950/50 border-b border-emerald-200/80 dark:border-emerald-900 text-xs flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>{aiSummary ? 'Ringkasan Percakapan (PK AI)' : `Terjemahan / Penjelasan (${aiTranslation?.sender})`}</span>
+            </div>
+            <p className="text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+              {aiSummary || aiTranslation?.text}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAiSummary(null);
+              setAiTranslation(null);
+            }}
+            className="p-1 text-slate-400 hover:text-slate-700 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Message Feed */}
       <div
         ref={feedRef}
@@ -797,7 +967,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
           setShowScrollBottom(distFromBottom > 240);
         }}
-        className="relative flex-1 overflow-y-auto pk-chat-wallpaper px-3 sm:px-6 py-4 space-y-2.5"
+        className="relative flex-1 overflow-y-auto overflow-x-hidden pk-chat-wallpaper px-3 sm:px-6 py-4 space-y-2.5"
       >
         {!isGroup && (
           <div className="mx-auto max-w-md rounded-2xl bg-white/85 dark:bg-[#111820]/85 border border-slate-200/80 dark:border-slate-800 px-4 py-2.5 text-center text-[11px] text-slate-600 dark:text-slate-400 flex items-center justify-center gap-2">
@@ -952,11 +1122,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     ) : m.type === 'video' && m.mediaUrl ? (
                       <video src={m.mediaUrl} controls className="rounded-xl max-h-64 max-w-full" />
                     ) : (m.type === 'audio' || m.type === 'voice') && m.mediaUrl ? (
-                      <div className="flex flex-col gap-1 min-w-[210px]">
+                      <div className="flex flex-col gap-1 w-full min-w-[180px] max-w-full">
                         <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                           {m.type === 'voice' ? 'Pesan Suara' : m.mediaName || 'Audio'}
                         </span>
-                        <audio src={m.mediaUrl} controls className="h-8 w-full max-w-[250px]" />
+                        <audio src={m.mediaUrl} controls className="h-8 w-full max-w-[240px]" />
                       </div>
                     ) : m.type === 'document' && m.mediaUrl ? (
                       <a
@@ -999,7 +1169,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                         </div>
                       </div>
                     ) : m.type === 'poll' && m.pollOptions ? (
-                      <div className="min-w-[230px] space-y-2">
+                      <div className="w-full min-w-[200px] max-w-full space-y-2">
                         <div className="text-xs font-bold">{m.pollQuestion}</div>
                         <div className="space-y-1.5">
                           {m.pollOptions.map((opt) => {
@@ -1157,6 +1327,26 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                       >
                         <Star className="w-3.5 h-3.5" /> {isStarred ? 'Hapus Bintang' : 'Bintangi Pesan'}
                       </button>
+                      {m.type === 'text' && displayBody && (
+                        <button
+                          onClick={async () => {
+                            const senderLabel = m.senderUid === myProfile.uid ? 'Saya' : m.senderName;
+                            setActiveMsgMenu(null);
+                            setAiLoading(true);
+                            try {
+                              const res = await runPkAiAssist({ mode: 'translate-id', text: displayBody });
+                              if (res.result) setAiTranslation({ sender: senderLabel, text: res.result });
+                            } catch (err: any) {
+                              showToast(err?.message || 'Gagal menerjemahkan pesan', 'error');
+                            } finally {
+                              setAiLoading(false);
+                            }
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-left"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" /> Terjemahkan / Jelaskan (AI)
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           setSelectMode(true);
@@ -1210,14 +1400,16 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         <div ref={messagesEndRef} />
 
         {showScrollBottom && (
-          <button
-            type="button"
-            onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
-            className="sticky bottom-3 left-full ml-auto w-10 h-10 rounded-full bg-white dark:bg-[#1A242D] border border-slate-200 dark:border-slate-700 shadow-lg flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            aria-label="Gulir ke bawah"
-          >
-            <ChevronDown className="w-5 h-5" />
-          </button>
+          <div className="sticky bottom-3 flex justify-end pointer-events-none">
+            <button
+              type="button"
+              onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              className="pointer-events-auto w-10 h-10 rounded-full bg-white dark:bg-[#1A242D] border border-slate-200 dark:border-slate-700 shadow-lg flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              aria-label="Gulir ke bawah"
+            >
+              <ChevronDown className="w-5 h-5" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -1390,6 +1582,79 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           </div>
         )}
 
+        {/* Smart Reply AI Suggestions */}
+        {aiSuggestions.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {aiSuggestions.map((sug, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => {
+                  handleInputChange(sug);
+                  setAiSuggestions([]);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-200 text-left transition-colors"
+              >
+                {sug}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setAiSuggestions([])}
+              className="p-1 text-slate-400 hover:text-slate-600"
+              aria-label="Tutup saran AI"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* AI Assistant Toolbar */}
+        {showAiMenu && (
+          <div className="mb-2 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={async () => {
+                  setShowAiMenu(false);
+                  await handleSmartReply();
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+              >
+                <Sparkles className="w-3 h-3" /> Saran Balasan
+              </button>
+              <button
+                type="button"
+                disabled={aiLoading || !inputText.trim()}
+                onClick={() => handleTransformDraft('polish')}
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40"
+              >
+                Rapikan Sopan
+              </button>
+              <button
+                type="button"
+                disabled={aiLoading || !inputText.trim()}
+                onClick={() => handleTransformDraft('casual')}
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40"
+              >
+                Santai
+              </button>
+              <button
+                type="button"
+                disabled={aiLoading || !inputText.trim()}
+                onClick={() => handleTransformDraft('translate-en')}
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40"
+              >
+                Inggris
+              </button>
+            </div>
+            <button type="button" onClick={() => setShowAiMenu(false)} className="p-1 text-slate-400">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {cannotSendInGroup ? (
           <div className="py-2.5 text-center text-xs text-slate-500 dark:text-slate-400">
             Hanya admin grup yang dapat mengirim pesan di grup ini.
@@ -1423,11 +1688,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSendText} className="flex items-center gap-1.5 sm:gap-2">
+          <form onSubmit={handleSendText} className="flex items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={() => setShowMediaTray(showMediaTray ? null : 'emoji')}
-              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-w-[38px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Emoji, Stiker, GIF"
             >
               <Smile className="w-5 h-5" />
@@ -1435,19 +1700,48 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             <button
               type="button"
               onClick={() => setShowAttachMenu(!showAttachMenu)}
-              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-w-[38px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Lampirkan media"
             >
               <Paperclip className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAiMenu(!showAiMenu)}
+              className={`min-w-[38px] min-h-[40px] rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                showAiMenu
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
+              }`}
+              title="Asisten AI (Balasan & Rapikan Teks)"
+              aria-label="Asisten AI"
+            >
+              <Wand2 className="w-4 h-4" />
             </button>
 
             <input
               type="text"
               value={inputText}
               onChange={(e) => handleInputChange(e.target.value)}
-              placeholder={isGroup ? 'Tulis pesan (ketik @ untuk sebut anggota)...' : 'Ketik pesan...'}
-              className="flex-1 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              placeholder={isGroup ? 'Tulis pesan (@ untuk sebut)...' : 'Ketik pesan...'}
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
+
+            {speechSupported && !inputText.trim() && (
+              <button
+                type="button"
+                onClick={handleToggleDictation}
+                className={`min-w-[40px] min-h-[40px] rounded-2xl flex items-center justify-center transition-colors shrink-0 ${
+                  dictating
+                    ? 'bg-rose-600 text-white animate-pulse'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-600'
+                }`}
+                title="Dikte suara ke teks gratis (Bahasa Indonesia)"
+                aria-label="Dikte suara ke teks"
+              >
+                <AudioLines className="w-4 h-4" />
+              </button>
+            )}
 
             {inputText.trim() ? (
               <button
