@@ -32,17 +32,14 @@ import {
   Search,
   Send,
   Smile,
-  Sparkles,
   Square,
   Star,
   Trash2,
   Video,
-  Wand2,
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { decryptMessageText } from '../lib/e2ee';
-import { runPkAiAssist } from '../lib/aiService';
 import {
   deleteMessageForAll,
   deleteMessageForMe,
@@ -145,15 +142,10 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [forwardMsgs, setForwardMsgs] = useState<Message[] | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  // Voice recording, dictation, AI & scroll helpers
+  // Voice recording, dictation & scroll helpers
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [dictating, setDictating] = useState(false);
-  const [showAiMenu, setShowAiMenu] = useState(false);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
-  const [aiSummary, setAiSummary] = useState<string | null>(null);
-  const [aiTranslation, setAiTranslation] = useState<{ sender: string; text: string } | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -173,10 +165,6 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const cannotSendInGroup = isGroup && conv.onlyAdminsCanSend && !isAdmin;
 
   useEffect(() => {
-    setAiSuggestions([]);
-    setAiSummary(null);
-    setAiTranslation(null);
-    setShowAiMenu(false);
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
@@ -656,72 +644,6 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     showToast('Riwayat chat diunduh (.txt)', 'success');
   };
 
-  const getRecentPlainMessages = (limitCount = 20) =>
-    visibleMessages
-      .filter((m) => !m.deletedForAll && m.type === 'text')
-      .slice(-limitCount)
-      .map((m) => ({
-        sender: m.senderUid === myProfile.uid ? 'Saya' : m.senderName,
-        text: decryptedMap[m.id] || m.text || '',
-      }))
-      .filter((m) => m.text.trim().length > 0);
-
-  const handleSummarizeChat = async () => {
-    const recent = getRecentPlainMessages(28);
-    if (recent.length === 0) {
-      showToast('Belum ada pesan teks untuk diringkas', 'info');
-      return;
-    }
-    setAiLoading(true);
-    try {
-      const res = await runPkAiAssist({ mode: 'summarize', messages: recent });
-      if (res.result) setAiSummary(res.result);
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal meringkas percakapan', 'error');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
-  const handleSmartReply = async () => {
-    const recent = getRecentPlainMessages(8);
-    if (recent.length === 0) {
-      showToast('Belum ada pesan terbaru untuk saran balasan', 'info');
-      return;
-    }
-    setAiLoading(true);
-    try {
-      const res = await runPkAiAssist({ mode: 'smart-reply', messages: recent });
-      if (res.suggestions?.length) {
-        setAiSuggestions(res.suggestions);
-      }
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal membuat saran balasan AI', 'error');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
-  const handleTransformDraft = async (mode: 'polish' | 'casual' | 'translate-en') => {
-    if (!inputText.trim()) {
-      showToast('Ketik pesan dulu sebelum diubah dengan AI', 'info');
-      return;
-    }
-    setAiLoading(true);
-    try {
-      const res = await runPkAiAssist({ mode, text: inputText });
-      if (res.result) {
-        handleInputChange(res.result);
-        setShowAiMenu(false);
-        showToast('Teks diperbarui oleh PK AI', 'success');
-      }
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal memproses teks dengan AI', 'error');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
   const handleToggleDictation = () => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
@@ -844,15 +766,6 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             </>
           )}
           <button
-            onClick={handleSummarizeChat}
-            disabled={aiLoading}
-            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 disabled:opacity-50"
-            aria-label="Ringkas chat dengan AI"
-            title="Ringkas Percakapan (PK AI)"
-          >
-            <Sparkles className="w-4 h-4" />
-          </button>
-          <button
             onClick={handleExportChat}
             className="hidden sm:flex min-w-[40px] min-h-[40px] rounded-xl items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             aria-label="Ekspor riwayat chat (.txt)"
@@ -931,31 +844,6 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
-        </div>
-      )}
-
-      {/* AI Summary / Translation Banner */}
-      {(aiSummary || aiTranslation) && (
-        <div className="px-4 py-2.5 bg-emerald-50/90 dark:bg-emerald-950/50 border-b border-emerald-200/80 dark:border-emerald-900 text-xs flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>{aiSummary ? 'Ringkasan Percakapan (PK AI)' : `Terjemahan / Penjelasan (${aiTranslation?.sender})`}</span>
-            </div>
-            <p className="text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
-              {aiSummary || aiTranslation?.text}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setAiSummary(null);
-              setAiTranslation(null);
-            }}
-            className="p-1 text-slate-400 hover:text-slate-700 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
       )}
 
@@ -1327,26 +1215,6 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                       >
                         <Star className="w-3.5 h-3.5" /> {isStarred ? 'Hapus Bintang' : 'Bintangi Pesan'}
                       </button>
-                      {m.type === 'text' && displayBody && (
-                        <button
-                          onClick={async () => {
-                            const senderLabel = m.senderUid === myProfile.uid ? 'Saya' : m.senderName;
-                            setActiveMsgMenu(null);
-                            setAiLoading(true);
-                            try {
-                              const res = await runPkAiAssist({ mode: 'translate-id', text: displayBody });
-                              if (res.result) setAiTranslation({ sender: senderLabel, text: res.result });
-                            } catch (err: any) {
-                              showToast(err?.message || 'Gagal menerjemahkan pesan', 'error');
-                            } finally {
-                              setAiLoading(false);
-                            }
-                          }}
-                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-left"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" /> Terjemahkan / Jelaskan (AI)
-                        </button>
-                      )}
                       <button
                         onClick={() => {
                           setSelectMode(true);
@@ -1582,79 +1450,6 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           </div>
         )}
 
-        {/* Smart Reply AI Suggestions */}
-        {aiSuggestions.length > 0 && (
-          <div className="mb-2 flex flex-wrap items-center gap-1.5">
-            {aiSuggestions.map((sug, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  handleInputChange(sug);
-                  setAiSuggestions([]);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-200 text-left transition-colors"
-              >
-                {sug}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setAiSuggestions([])}
-              className="p-1 text-slate-400 hover:text-slate-600"
-              aria-label="Tutup saran AI"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* AI Assistant Toolbar */}
-        {showAiMenu && (
-          <div className="mb-2 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={aiLoading}
-                onClick={async () => {
-                  setShowAiMenu(false);
-                  await handleSmartReply();
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 disabled:opacity-50"
-              >
-                <Sparkles className="w-3 h-3" /> Saran Balasan
-              </button>
-              <button
-                type="button"
-                disabled={aiLoading || !inputText.trim()}
-                onClick={() => handleTransformDraft('polish')}
-                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40"
-              >
-                Rapikan Sopan
-              </button>
-              <button
-                type="button"
-                disabled={aiLoading || !inputText.trim()}
-                onClick={() => handleTransformDraft('casual')}
-                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40"
-              >
-                Santai
-              </button>
-              <button
-                type="button"
-                disabled={aiLoading || !inputText.trim()}
-                onClick={() => handleTransformDraft('translate-en')}
-                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40"
-              >
-                Inggris
-              </button>
-            </div>
-            <button type="button" onClick={() => setShowAiMenu(false)} className="p-1 text-slate-400">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
         {cannotSendInGroup ? (
           <div className="py-2.5 text-center text-xs text-slate-500 dark:text-slate-400">
             Hanya admin grup yang dapat mengirim pesan di grup ini.
@@ -1704,19 +1499,6 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               aria-label="Lampirkan media"
             >
               <Paperclip className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAiMenu(!showAiMenu)}
-              className={`min-w-[38px] min-h-[40px] rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                showAiMenu
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
-              }`}
-              title="Asisten AI (Balasan & Rapikan Teks)"
-              aria-label="Asisten AI"
-            >
-              <Wand2 className="w-4 h-4" />
             </button>
 
             <input

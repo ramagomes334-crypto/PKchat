@@ -15,7 +15,6 @@ import {
   Plus,
   Send,
   Shield,
-  Sparkles,
   Trash2,
   Type,
   Video,
@@ -29,7 +28,6 @@ import {
   sendMessage,
   uploadMediaFile,
 } from '../lib/chatService';
-import { runPkAiAssist } from '../lib/aiService';
 import type { Contact, StatusPost, StatusView as StatusViewDoc, UserProfile } from '../types/chat';
 import { Avatar } from './PKLogo';
 import { useToast } from './ToastProvider';
@@ -64,7 +62,6 @@ export const StatusView: React.FC<StatusViewProps> = ({
   const [privacy, setPrivacy] = useState<'all' | 'contacts' | 'except'>('all');
   const [hiddenUids, setHiddenUids] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [generatingAiCaption, setGeneratingAiCaption] = useState(false);
 
   const [playlist, setPlaylist] = useState<StatusPost[]>([]);
   const [playlistIndex, setPlaylistIndex] = useState(0);
@@ -472,25 +469,6 @@ export const StatusView: React.FC<StatusViewProps> = ({
                     ))}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={generatingAiCaption}
-                  onClick={async () => {
-                    setGeneratingAiCaption(true);
-                    try {
-                      const res = await runPkAiAssist({ mode: 'status-caption', text: caption });
-                      if (res.result) setCaption(res.result);
-                    } catch (err: any) {
-                      showToast(err?.message || 'Gagal membuat ide status AI', 'error');
-                    } finally {
-                      setGeneratingAiCaption(false);
-                    }
-                  }}
-                  className="w-full py-2 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {generatingAiCaption ? 'Menulis ide status...' : 'Ide Caption Status AI (Gratis)'}
-                </button>
               </div>
             )}
 

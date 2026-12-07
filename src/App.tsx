@@ -28,7 +28,6 @@ import {
   Pin,
   Search,
   Settings,
-  Sparkles,
   Star,
   Trash2,
   UserPlus,
@@ -49,7 +48,6 @@ import {
   markAllNotificationsRead,
   playNotificationChime,
   sendBrowserNotification,
-  sendMessage,
   updateMemberConversationPref,
   uploadMediaFile,
   verifyPasswordClient,
@@ -79,7 +77,6 @@ import { CommunitiesView } from './components/CommunitiesView';
 import { CallsView } from './components/CallsView';
 import { SettingsView } from './components/SettingsView';
 import { ActiveCallSession, CallOverlay } from './components/CallOverlay';
-import { AIAssistantPanel } from './components/AIAssistantPanel';
 
 const DEFAULT_SETTINGS: UserSettings = {
   uid: '',
@@ -138,8 +135,7 @@ function PKChatApp() {
   const [pinUnlockInput, setPinUnlockInput] = useState('');
   const [pinUnlockError, setPinUnlockError] = useState('');
 
-  // PK AI & Do Not Disturb (Mode Fokus)
-  const [showAiPanel, setShowAiPanel] = useState(false);
+  // Do Not Disturb (Mode Fokus)
   const [dndMode, setDndMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('pk_chat_dnd') === '1';
@@ -956,13 +952,6 @@ function PKChatApp() {
                 ) : null}
               </button>
             ))}
-            <button
-              onClick={() => setShowAiPanel(true)}
-              title="PK AI (Gratis)"
-              className="w-11 h-11 rounded-2xl flex items-center justify-center text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors"
-            >
-              <Sparkles className="w-5 h-5" />
-            </button>
           </div>
         </div>
 
@@ -1026,14 +1015,6 @@ function PKChatApp() {
           <PKLogo size={28} />
           <div className="flex items-center gap-0.5">
             <button
-              onClick={() => setShowAiPanel(true)}
-              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-emerald-600 dark:text-emerald-400"
-              aria-label="PK AI Gratis"
-              title="PK AI"
-            >
-              <Sparkles className="w-5 h-5" />
-            </button>
-            <button
               onClick={() => {
                 setActiveTab('chats');
                 setShowMobileSearch(!showMobileSearch);
@@ -1074,15 +1055,6 @@ function PKChatApp() {
               {showHeaderMenu && (
                 <div className="absolute right-0 top-12 z-50 w-56 rounded-2xl bg-white dark:bg-[#1A242D] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 text-xs">
                   <PWAInstallButton menuItem onActionDone={() => setShowHeaderMenu(false)} />
-                  <button
-                    onClick={() => {
-                      setShowAiPanel(true);
-                      setShowHeaderMenu(false);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                  >
-                    PK AI · Asisten Gratis
-                  </button>
                   <button
                     onClick={() => {
                       toggleDndMode();
@@ -1490,13 +1462,6 @@ function PKChatApp() {
                     Mulai Percakapan Baru
                   </button>
                   <button
-                    onClick={() => setShowAiPanel(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    Tanya PK AI (Gratis)
-                  </button>
-                  <button
                     onClick={handleOpenSavedMessages}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
                   >
@@ -1873,40 +1838,6 @@ function PKChatApp() {
         }
         onClose={() => setActiveCall(null)}
       />
-
-      {/* PK AI Assistant Panel */}
-      {showAiPanel && (
-        <AIAssistantPanel
-          myUid={myProfile.uid}
-          myDisplayName={myProfile.displayName}
-          onClose={() => setShowAiPanel(false)}
-          onSaveToNotes={async (text) => {
-            try {
-              const convId = await getOrCreateSavedMessagesConversation(myProfile);
-              await sendMessage({
-                conv: {
-                  id: convId,
-                  type: 'private',
-                  title: 'Catatan Tersimpan',
-                  memberUids: [myProfile.uid],
-                  adminUids: [myProfile.uid],
-                  createdBy: myProfile.uid,
-                  disappearingSeconds: 0,
-                  onlyAdminsCanSend: false,
-                  onlyAdminsCanEditInfo: false,
-                },
-                sender: myProfile,
-                peerProfile: null,
-                type: 'text',
-                text,
-              });
-              showToast('Disimpan ke Catatan Tersimpan', 'success');
-            } catch {
-              showToast('Gagal menyimpan ke Catatan Tersimpan', 'error');
-            }
-          }}
-        />
-      )}
 
       {/* App Lock PIN Overlay */}
       {appLockHash && appLocked && (
