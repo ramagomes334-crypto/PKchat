@@ -16,6 +16,15 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { encryptMessageText } from './e2ee';
+import {
+  checkDeviceLockConflict,
+  DeviceProtocolError,
+  ensurePersistentDeviceId,
+  getDeviceIdSync,
+  getDeviceInfoFromBrowser,
+  releaseDeviceLockOnAccountDelete,
+  verifyAndBindDeviceLock,
+} from './deviceProtocol';
 import type {
   CallRecord,
   Conversation,
@@ -43,28 +52,11 @@ export function sanitizeUsername(raw: string): string {
 }
 
 export function getDeviceId(): string {
-  let id = localStorage.getItem('pk_chat_device_id');
-  if (!id) {
-    id = 'dev_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-    localStorage.setItem('pk_chat_device_id', id);
-  }
-  return id;
+  return getDeviceIdSync();
 }
 
 export function getDeviceInfo(): { deviceId: string; deviceName: string; platform: string } {
-  const ua = navigator.userAgent;
-  const isAndroid = /Android/i.test(ua);
-  const isIOS = /iPhone|iPad|iPod/i.test(ua);
-  const isMobile = isAndroid || isIOS;
-  let browser = 'Browser';
-  if (/Chrome/i.test(ua) && !/Edg/i.test(ua)) browser = 'Chrome';
-  else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
-  else if (/Firefox/i.test(ua)) browser = 'Firefox';
-  else if (/Edg/i.test(ua)) browser = 'Edge';
-
-  const platform = isAndroid ? 'Android' : isIOS ? 'iOS' : 'Web Desktop';
-  const deviceName = `${platform} · ${browser}${isMobile ? ' Mobile' : ''}`;
-  return { deviceId: getDeviceId(), deviceName, platform };
+  return getDeviceInfoFromBrowser();
 }
 
 const CLOUDINARY_STORAGE_KEY = 'pk_chat_cloudinary_cfg';
@@ -136,6 +128,96 @@ export async function verifyPasswordClient(password: string, storedHash: string)
   return actualHex === expectedHex;
 }
 
+export class StaticUploadConfigError extends Error {
+  code = 'STATIC_HOSTING_NEEDS_CLOUDINARY';
+  constructor(message: string) {
+    super(message);
+    this.name = 'StaticUploadConfigError';
+  }
+}
+
+const EXT_MIME_LOOKUP: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  avif: 'image/avif',
+  mp4: 'video/mp4',
+  m4v: 'video/x-m4v',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  '3gp': 'video/3gpp',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
+  pdf: 'application/pdf',
+};
+
+function inferMediaMime(file: File | Blob, filename: string): string {
+  const raw = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (raw && raw !== 'application/octet-stream') return raw;
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  return EXT_MIME_LOOKUP[ext] || raw || 'application/octet-stream';
+}
+
+async function compressImageIfNeeded(
+  file: File | Blob,
+  filename: string,
+  mimeType: string
+): Promise<{ blob: Blob; filename: string; mimeType: string }> {
+  const compressible = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif'];
+  if (!compressible.includes(mimeType) || file.size <= 700 * 1024) {
+    return { blob: file, filename, mimeType };
+  }
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('read failed'));
+      reader.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('decode failed'));
+      el.src = dataUrl;
+    });
+    const maxDim = 1600;
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    if (w > maxDim || h > maxDim) {
+      if (w >= h) {
+        h = Math.round((h * maxDim) / w);
+        w = maxDim;
+      } else {
+        w = Math.round((w * maxDim) / h);
+        h = maxDim;
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { blob: file, filename, mimeType };
+    ctx.drawImage(img, 0, 0, w, h);
+    const compressed = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.84)
+    );
+    if (compressed && compressed.size < file.size) {
+      const nextName = filename.replace(/\.[^.]+$/, '') + '.jpg';
+      return { blob: compressed, filename: nextName, mimeType: 'image/jpeg' };
+    }
+  } catch {
+    // Fallback to original file if canvas decode fails (e.g., HEIC)
+  }
+  return { blob: file, filename, mimeType };
+}
+
 export async function uploadMediaFile(
   file: File | Blob,
   customName?: string
@@ -143,18 +225,22 @@ export async function uploadMediaFile(
   const user = auth.currentUser;
   if (!user) throw new Error('Anda harus masuk untuk mengunggah media');
 
-  const filename = customName || (file instanceof File ? file.name : 'media.webm');
-  const mimeType = file.type || 'application/octet-stream';
+  const rawFilename = customName || (file instanceof File ? file.name : 'media.webm');
+  const rawMime = inferMediaMime(file, rawFilename);
+  const prepared = await compressImageIfNeeded(file, rawFilename, rawMime);
+  const uploadBlob = prepared.blob;
+  const filename = prepared.filename;
+  const mimeType = prepared.mimeType;
 
-  if (file.size > 18 * 1024 * 1024) {
-    throw new Error('Ukuran file maksimal 18 MB');
+  if (uploadBlob.size > 30 * 1024 * 1024) {
+    throw new Error('Ukuran file maksimal 30 MB');
   }
 
   // 1. Direct browser upload to free Cloudinary unsigned preset (works 100% on Cloudflare Pages)
   const cloudCfg = getCloudinaryConfig();
   if (cloudCfg.cloudName && cloudCfg.uploadPreset) {
     const form = new FormData();
-    form.append('file', file, filename);
+    form.append('file', uploadBlob, filename);
     form.append('upload_preset', cloudCfg.uploadPreset);
     const cloudRes = await fetch(
       `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudCfg.cloudName)}/auto/upload`,
@@ -168,33 +254,46 @@ export async function uploadMediaFile(
       url: cloudData.secure_url,
       name: filename,
       mimeType,
-      size: file.size,
+      size: uploadBlob.size,
     };
   }
 
-  // 2. Fallback to Express upload endpoint if running on Node/AI Studio or VITE_UPLOAD_API_URL
+  // 2. Express backend upload (raw binary first, avoiding Base64 overhead)
   const token = await user.getIdToken();
   const baseUrl = (((import.meta as any).env?.VITE_UPLOAD_API_URL as string) || '').replace(/\/$/, '');
-  const dataBase64 = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Gagal membaca file'));
-    reader.readAsDataURL(file);
-  });
 
-  const res = await fetch(`${baseUrl}/api/upload`, {
+  let res = await fetch(`${baseUrl}/api/upload-raw`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/octet-stream',
       Authorization: `Bearer ${token}`,
+      'X-File-Name': encodeURIComponent(filename),
+      'X-File-Mime': mimeType,
     },
-    body: JSON.stringify({ filename, mimeType, dataBase64 }),
+    body: uploadBlob,
   });
+
+  if (res.status === 404) {
+    const dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Gagal membaca file'));
+      reader.readAsDataURL(uploadBlob);
+    });
+    res = await fetch(`${baseUrl}/api/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ filename, mimeType, dataBase64 }),
+    });
+  }
 
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
-    throw new Error(
-      'Upload file di Cloudflare Pages butuh Cloudinary gratis. Isi Cloud Name & Upload Preset di Pengaturan → Penyimpanan Media.'
+    throw new StaticUploadConfigError(
+      'Hosting statis (Cloudflare Pages) memerlukan Cloudinary gratis atau URL media langsung untuk unggah foto & video.'
     );
   }
 
@@ -298,6 +397,16 @@ export async function saveUserOnboarding(params: {
     throw new Error('Username minimal 3 karakter huruf kecil, angka, atau garis bawah.');
   }
 
+  // Enforce 1-Device-1-Account Protocol BEFORE writing profile/username documents
+  const persistentDeviceId = await ensurePersistentDeviceId();
+  const lockCheck = await checkDeviceLockConflict(params.uid);
+  if (lockCheck.conflict) {
+    throw new DeviceProtocolError(
+      `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}. Satu perangkat hanya dapat dipakai untuk 1 akun PK Chat.`,
+      lockCheck.accountHint
+    );
+  }
+
   // Claim username
   const usernameRef = doc(db, 'usernames', cleanUsername);
   const existingUsername = await getDoc(usernameRef);
@@ -393,7 +502,7 @@ export async function saveUserOnboarding(params: {
     handleFirestoreError(err, OperationType.CREATE, `users/${params.uid}/settings/preferences`);
   }
 
-  const dev = getDeviceInfo();
+  const dev = getDeviceInfoFromBrowser(persistentDeviceId);
   try {
     await setDoc(doc(db, 'users', params.uid, 'devices', dev.deviceId), {
       uid: params.uid,
@@ -406,6 +515,18 @@ export async function saveUserOnboarding(params: {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `users/${params.uid}/devices/${dev.deviceId}`);
+  }
+
+  try {
+    await verifyAndBindDeviceLock(params.uid, cleanUsername, params.email);
+  } catch (lockErr) {
+    // Rollback partial onboarding documents if device lock lost race
+    await deleteDoc(doc(db, 'users', params.uid, 'devices', dev.deviceId)).catch(() => {});
+    await deleteDoc(doc(db, 'users', params.uid, 'settings', 'preferences')).catch(() => {});
+    await deleteDoc(doc(db, 'users', params.uid, 'private', 'info')).catch(() => {});
+    await deleteDoc(doc(db, 'users', params.uid)).catch(() => {});
+    await deleteDoc(doc(db, 'usernames', cleanUsername)).catch(() => {});
+    throw lockErr;
   }
 }
 
@@ -894,14 +1015,14 @@ export async function createStatusPost(params: {
     await setDoc(doc(db, 'statuses', statusId), {
       id: statusId,
       authorUid: params.author.uid,
-      authorName: params.author.displayName,
-      authorUsername: params.author.username,
-      authorPhoto: params.author.photoURL || '',
+      authorName: (params.author.displayName || 'Pengguna').slice(0, 80),
+      authorUsername: (params.author.username || '').slice(0, 30),
+      authorPhoto: (params.author.photoURL || '').slice(0, 1000),
       type: params.type,
-      mediaUrl: params.mediaUrl || '',
+      mediaUrl: (params.mediaUrl || '').slice(0, 2000),
       caption: params.caption.slice(0, 500),
-      bgColor: params.bgColor || '#059669',
-      emoji: params.emoji || '',
+      bgColor: (params.bgColor || '#059669').slice(0, 40),
+      emoji: (params.emoji || '').slice(0, 20),
       privacy: params.privacy,
       allowedUids,
       hiddenFromUids: hidden,
@@ -1107,6 +1228,15 @@ export function sendBrowserNotification(title: string, body: string, tag?: strin
 }
 
 export async function deleteAccountData(uid: string, username?: string) {
+  await releaseDeviceLockOnAccountDelete(uid);
+
+  const persistentId = await ensurePersistentDeviceId();
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'devices', persistentId));
+  } catch {
+    // ignore
+  }
+
   if (username) {
     try {
       await deleteDoc(doc(db, 'usernames', username));

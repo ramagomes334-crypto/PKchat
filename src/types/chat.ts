@@ -71,6 +71,16 @@ export interface DeviceSession {
   createdAt?: any;
 }
 
+export interface DeviceLock {
+  deviceId: string;
+  boundUid: string;
+  accountHint?: string;
+  deviceName: string;
+  platform: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
 export interface NotificationItem {
   id: string;
   uid: string;

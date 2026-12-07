@@ -22,7 +22,8 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { auth, googleAuthProvider } from '../lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db, googleAuthProvider } from '../lib/firebase';
 import {
   checkUsernameAvailable,
   hashPasswordClient,
@@ -30,6 +31,13 @@ import {
   saveUserOnboarding,
   uploadMediaFile,
 } from '../lib/chatService';
+import {
+  checkDeviceLockConflict,
+  DeviceProtocolError,
+  ensurePersistentDeviceId,
+  getLocalDeviceLock,
+  type LocalDeviceLock,
+} from '../lib/deviceProtocol';
 import { ensureE2EEKeyPair } from '../lib/e2ee';
 import { Avatar, PKLogo } from './PKLogo';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -38,12 +46,16 @@ import { useToast } from './ToastProvider';
 interface AuthViewProps {
   firebaseUser: User | null;
   needsOnboarding: boolean;
+  deviceLockError?: string | null;
+  onClearDeviceLockError?: () => void;
   onOnboardingComplete: () => void;
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({
   firebaseUser,
   needsOnboarding,
+  deviceLockError,
+  onClearDeviceLockError,
   onOnboardingComplete,
 }) => {
   const { showToast } = useToast();
@@ -68,6 +80,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [accountPin, setAccountPin] = useState('');
   const [photoURL, setPhotoURL] = useState(firebaseUser?.photoURL || '');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [localLock, setLocalLock] = useState<LocalDeviceLock | null>(null);
+
+  useEffect(() => {
+    ensurePersistentDeviceId().catch(() => {});
+    getLocalDeviceLock()
+      .then((lock) => setLocalLock(lock))
+      .catch(() => {});
+  }, [firebaseUser?.uid, deviceLockError]);
 
   useEffect(() => {
     if (firebaseUser) {
@@ -129,13 +149,26 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const handleGoogleSignIn = async () => {
     setLoading(true);
     setProviderHint(null);
+    onClearDeviceLockError?.();
     try {
-      await signInWithPopup(auth, googleAuthProvider);
+      const res = await signInWithPopup(auth, googleAuthProvider);
+      const lockCheck = await checkDeviceLockConflict(res.user.uid);
+      if (lockCheck.conflict) {
+        const msg = `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`;
+        const profileSnap = await getDoc(doc(db, 'users', res.user.uid)).catch(() => null);
+        if (!profileSnap?.exists()) {
+          await deleteUser(res.user).catch(() => {});
+        }
+        await signOut(auth).catch(() => {});
+        throw new DeviceProtocolError(msg, lockCheck.accountHint);
+      }
       showToast('Berhasil masuk dengan akun Google', 'success');
     } catch (err: any) {
       if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
         const msg = mapAuthError(err);
-        if (err?.code === 'auth/unauthorized-domain') setProviderHint(msg);
+        if (err?.code === 'auth/unauthorized-domain' || err instanceof DeviceProtocolError) {
+          setProviderHint(msg);
+        }
         showToast(msg, 'error');
       }
     } finally {
@@ -147,6 +180,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     e.preventDefault();
     setLoading(true);
     setProviderHint(null);
+    onClearDeviceLockError?.();
     try {
       if (authTab === 'forgot') {
         const trimmed = identifier.trim();
@@ -186,12 +220,22 @@ export const AuthView: React.FC<AuthViewProps> = ({
           onOnboardingComplete();
         } catch (profileErr: any) {
           await deleteUser(cred.user).catch(() => {});
+          await signOut(auth).catch(() => {});
           throw profileErr;
         } finally {
           setCreatingUsernameAccount(false);
         }
       } else if (authTab === 'register') {
         const cred = await createUserWithEmailAndPassword(auth, identifier.trim(), password);
+        const lockCheck = await checkDeviceLockConflict(cred.user.uid);
+        if (lockCheck.conflict) {
+          await deleteUser(cred.user).catch(() => {});
+          await signOut(auth).catch(() => {});
+          throw new DeviceProtocolError(
+            `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
+            lockCheck.accountHint
+          );
+        }
         await sendEmailVerification(cred.user);
         showToast('Akun dibuat. Silakan verifikasi email Anda lalu lengkapi profil.', 'success');
       } else {
@@ -206,7 +250,15 @@ export const AuthView: React.FC<AuthViewProps> = ({
           }
           loginEmail = `${cleanUser}@pkchat.local`;
         }
-        await signInWithEmailAndPassword(auth, loginEmail, password);
+        const cred = await signInWithEmailAndPassword(auth, loginEmail, password);
+        const lockCheck = await checkDeviceLockConflict(cred.user.uid);
+        if (lockCheck.conflict) {
+          await signOut(auth).catch(() => {});
+          throw new DeviceProtocolError(
+            `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
+            lockCheck.accountHint
+          );
+        }
         showToast('Berhasil masuk ke PK Chat', 'success');
       }
     } catch (err: any) {
@@ -216,7 +268,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
         );
       } else {
         const msg = mapAuthError(err);
-        if (err?.code === 'auth/unauthorized-domain') setProviderHint(msg);
+        if (err?.code === 'auth/unauthorized-domain' || err instanceof DeviceProtocolError) {
+          setProviderHint(msg);
+        }
         showToast(msg, 'error');
       }
     } finally {
@@ -655,9 +709,20 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
           )}
 
-          {providerHint && (
-            <div className="mb-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 p-3 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-              {providerHint}
+          {(deviceLockError || providerHint) && (
+            <div className="mb-4 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3 text-xs text-rose-900 dark:text-rose-200 leading-relaxed flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <span>{deviceLockError || providerHint}</span>
+            </div>
+          )}
+
+          {localLock && !deviceLockError && !providerHint && (
+            <div className="mb-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 p-2.5 text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed flex items-start gap-2">
+              <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Protokol 1 Perangkat 1 Akun:</strong> Perangkat ini terikat ke akun{' '}
+                <strong>{localLock.accountHint || 'terdaftar'}</strong>. Pendaftaran atau login akun lain di perangkat ini akan ditolak.
+              </span>
             </div>
           )}
 

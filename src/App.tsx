@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { deleteUser, onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -42,7 +42,6 @@ import {
   clearAllNotifications,
   createCallDoc,
   findUserExactForAdd,
-  getDeviceInfo,
   getOrCreatePrivateConversation,
   getOrCreateSavedMessagesConversation,
   markAllNotificationsRead,
@@ -52,6 +51,13 @@ import {
   uploadMediaFile,
   verifyPasswordClient,
 } from './lib/chatService';
+import {
+  checkDeviceLockConflict,
+  DeviceProtocolError,
+  ensurePersistentDeviceId,
+  getDeviceInfoFromBrowser,
+  verifyAndBindDeviceLock,
+} from './lib/deviceProtocol';
 import type {
   BlockedUser,
   CallRecord,
@@ -102,6 +108,7 @@ function PKChatApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [myProfile, setMyProfile] = useState<UserProfile | null>(null);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  const [deviceLockError, setDeviceLockError] = useState<string | null>(null);
 
   // Navigation & Layout
   const [activeTab, setActiveTab] = useState<NavTab>('chats');
@@ -225,10 +232,44 @@ function PKChatApp() {
 
       const snap = await getDoc(doc(db, 'users', user.uid));
       if (!snap.exists()) {
+        // Check 1-Device-1-Account Protocol before allowing onboarding
+        try {
+          const lockCheck = await checkDeviceLockConflict(user.uid);
+          if (lockCheck.conflict) {
+            const msg = `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}. Satu perangkat hanya dapat dipakai untuk 1 akun PK Chat.`;
+            setDeviceLockError(msg);
+            showToast(msg, 'error');
+            await deleteUser(user).catch(() => {});
+            await signOut(auth).catch(() => {});
+            setMyProfile(null);
+            setNeedsOnboarding(false);
+            setAuthReady(true);
+            return;
+          }
+        } catch {
+          // Proceed to onboarding check if lock check unavailable
+        }
         setMyProfile(null);
         setNeedsOnboarding(true);
         setAuthReady(true);
       } else {
+        // Verify and bind existing account under 1-Device-1-Account Protocol
+        try {
+          const profileData = snap.data();
+          await verifyAndBindDeviceLock(user.uid, profileData.username, user.email || '');
+          setDeviceLockError(null);
+        } catch (err: any) {
+          if (err instanceof DeviceProtocolError) {
+            setDeviceLockError(err.message);
+            showToast(err.message, 'error');
+            await signOut(auth).catch(() => {});
+            setMyProfile(null);
+            setNeedsOnboarding(false);
+            setAuthReady(true);
+            return;
+          }
+        }
+
         setNeedsOnboarding(false);
         setAuthReady(true);
         const pub = await ensureE2EEKeyPair(user.uid);
@@ -247,7 +288,8 @@ function PKChatApp() {
           }).catch(() => {});
         }
         // Update device activity
-        const dev = getDeviceInfo();
+        const persistentId = await ensurePersistentDeviceId();
+        const dev = getDeviceInfoFromBrowser(persistentId);
         updateDoc(doc(db, 'users', user.uid, 'devices', dev.deviceId), {
           lastActiveAt: serverTimestamp(),
         }).catch(() => {});
@@ -871,7 +913,12 @@ function PKChatApp() {
       <AuthView
         firebaseUser={firebaseUser}
         needsOnboarding={needsOnboarding}
-        onOnboardingComplete={() => setNeedsOnboarding(false)}
+        deviceLockError={deviceLockError}
+        onClearDeviceLockError={() => setDeviceLockError(null)}
+        onOnboardingComplete={() => {
+          setDeviceLockError(null);
+          setNeedsOnboarding(false);
+        }}
       />
     );
   }

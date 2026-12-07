@@ -29,6 +29,7 @@ if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
+app.use('/api/upload', express.json({ limit: '45mb' }));
 app.use(express.json({ limit: '25mb' }));
 
 // Security headers for uploaded files
@@ -66,8 +67,15 @@ const MIME_EXT_MAP: Record<string, string> = {
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
+  'image/heic': '.heic',
+  'image/heif': '.heif',
+  'image/avif': '.avif',
   'video/mp4': '.mp4',
   'video/webm': '.webm',
+  'video/quicktime': '.mov',
+  'video/x-m4v': '.m4v',
+  'video/3gpp': '.3gp',
+  'video/x-matroska': '.mkv',
   'audio/webm': '.webm',
   'audio/ogg': '.ogg',
   'audio/mpeg': '.mp3',
@@ -82,11 +90,88 @@ const MIME_EXT_MAP: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
 };
 
+const EXT_TO_MIME: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.avif': 'image/avif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/x-m4v',
+  '.3gp': 'video/3gpp',
+  '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.pdf': 'application/pdf',
+};
+
+function resolveMimeAndExt(mimeType?: string, filename?: string): { baseMime: string; ext: string } | null {
+  let baseMime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if ((!baseMime || baseMime === 'application/octet-stream') && filename) {
+    const fileExt = path.extname(filename).toLowerCase();
+    if (EXT_TO_MIME[fileExt]) {
+      baseMime = EXT_TO_MIME[fileExt];
+    }
+  }
+  const ext = MIME_EXT_MAP[baseMime];
+  if (!ext) return null;
+  return { baseMime, ext };
+}
+
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'pk-chat' });
 });
 
-// Media upload endpoint
+// Raw binary media upload endpoint (no Base64 bloat)
+app.post(
+  '/api/upload-raw',
+  requireFirebaseAuth,
+  express.raw({ type: '*/*', limit: '32mb' }),
+  async (req: AuthReq, res) => {
+    try {
+      const rawFilename = String(req.headers['x-file-name'] || 'media');
+      const rawMime = String(req.headers['x-file-mime'] || req.headers['content-type'] || '');
+      const decodedName = decodeURIComponent(rawFilename);
+      const resolved = resolveMimeAndExt(rawMime, decodedName);
+      if (!resolved) {
+        return res.status(400).json({ error: `Tipe file ${rawMime || 'tidak dikenal'} tidak didukung` });
+      }
+
+      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+      if (buffer.length === 0 || buffer.length > 30 * 1024 * 1024) {
+        return res.status(400).json({ error: 'Ukuran file maksimal 30 MB' });
+      }
+
+      const safeFileName = `${crypto.randomUUID()}${resolved.ext}`;
+      const resolvedPath = path.resolve(UPLOAD_DIR, safeFileName);
+      if (!resolvedPath.startsWith(UPLOAD_DIR + path.sep)) {
+        return res.status(400).json({ error: 'Path file tidak valid' });
+      }
+
+      await fs.promises.writeFile(resolvedPath, buffer);
+      const originalName = (decodedName || `file${resolved.ext}`).replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+
+      res.json({
+        url: `/uploads/${safeFileName}`,
+        name: originalName,
+        mimeType: resolved.baseMime,
+        size: buffer.length,
+      });
+    } catch (err) {
+      console.error('Raw upload error:', err);
+      res.status(500).json({ error: 'Gagal mengunggah file ke server' });
+    }
+  }
+);
+
+// Media upload endpoint (Base64 JSON compatibility)
 app.post('/api/upload', requireFirebaseAuth, async (req: AuthReq, res) => {
   try {
     const { filename, mimeType, dataBase64 } = req.body as {
@@ -95,35 +180,34 @@ app.post('/api/upload', requireFirebaseAuth, async (req: AuthReq, res) => {
       dataBase64?: string;
     };
 
-    if (!mimeType || !dataBase64) {
+    if (!dataBase64) {
       return res.status(400).json({ error: 'Data media tidak lengkap' });
     }
 
-    const baseMime = mimeType.split(';')[0].trim().toLowerCase();
-    const ext = MIME_EXT_MAP[baseMime];
-    if (!ext) {
-      return res.status(400).json({ error: `Tipe file ${baseMime} tidak didukung` });
+    const resolved = resolveMimeAndExt(mimeType, filename);
+    if (!resolved) {
+      return res.status(400).json({ error: `Tipe file ${mimeType || 'tidak dikenal'} tidak didukung` });
     }
 
     const cleanBase64 = dataBase64.includes(',') ? dataBase64.split(',')[1] : dataBase64;
     const buffer = Buffer.from(cleanBase64, 'base64');
-    if (buffer.length === 0 || buffer.length > 18 * 1024 * 1024) {
-      return res.status(400).json({ error: 'Ukuran file maksimal 18 MB' });
+    if (buffer.length === 0 || buffer.length > 30 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Ukuran file maksimal 30 MB' });
     }
 
-    const safeFileName = `${crypto.randomUUID()}${ext}`;
+    const safeFileName = `${crypto.randomUUID()}${resolved.ext}`;
     const resolvedPath = path.resolve(UPLOAD_DIR, safeFileName);
     if (!resolvedPath.startsWith(UPLOAD_DIR + path.sep)) {
       return res.status(400).json({ error: 'Path file tidak valid' });
     }
 
     await fs.promises.writeFile(resolvedPath, buffer);
-    const originalName = (filename || `file${ext}`).replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+    const originalName = (filename || `file${resolved.ext}`).replace(/[^\w.\- ]+/g, '_').slice(0, 120);
 
     res.json({
       url: `/uploads/${safeFileName}`,
       name: originalName,
-      mimeType: baseMime,
+      mimeType: resolved.baseMime,
       size: buffer.length,
     });
   } catch (err) {

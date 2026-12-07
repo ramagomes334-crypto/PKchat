@@ -11,6 +11,7 @@
 8. **Bounded Arrays & String Limits**: All string fields enforce `.size() <= MAX` and all list fields enforce `.size() <= 50` to prevent Denial-of-Wallet attacks.
 9. **Terminal Call State**: Once a call record reaches `'ended'`, `'missed'`, or `'rejected'`, status transitions back to `'ringing'` or `'active'` are blocked.
 10. **Status Privacy & 24h TTL**: Status posts validate `expiresAt` and author integrity; `status_views` only allows the viewer to create their own receipt (`viewerUid == request.auth.uid`).
+11. **Strict 1-Device-1-Account Binding**: A persistent device ID in `deviceLocks/{deviceId}` can only bind to one `boundUid`. No other UID can overwrite, hijack, or delete the device lock while the bound user document still exists.
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unauthenticated Read**: `GET /users/userA` with `auth = null`.
@@ -25,3 +26,6 @@
 10. **Other User's Contact Tampering**: `CREATE /users/userA/contacts/c1` signed in as `userB`.
 11. **Message Content Tampering by Non-Sender**: `UPDATE /conversations/c1/messages/m1` (`text`) signed in as `userB` when `senderUid == "userA"`.
 12. **Terminal Call Re-open**: `UPDATE /calls/call1` changing `status` from `'ended'` back to `'active'`.
+13. **Device Lock Hijack**: `UPDATE /deviceLocks/dev_12345678` as `userB` attempting to overwrite `boundUid` already owned by active `userA`.
+14. **Device Enumeration**: `LIST /deviceLocks` signed in as `userA` attempting to scrape device locks.
+

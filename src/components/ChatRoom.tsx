@@ -1008,7 +1008,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                         />
                       </div>
                     ) : m.type === 'video' && m.mediaUrl ? (
-                      <video src={m.mediaUrl} controls className="rounded-xl max-h-64 max-w-full" />
+                      <video src={m.mediaUrl} controls playsInline className="rounded-xl max-h-64 max-w-full" />
                     ) : (m.type === 'audio' || m.type === 'voice') && m.mediaUrl ? (
                       <div className="flex flex-col gap-1 w-full min-w-[180px] max-w-full">
                         <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
@@ -1424,7 +1424,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             <label className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer">
               <Video className="w-5 h-5 text-indigo-600" />
               <span>Video</span>
-              <input type="file" accept="video/mp4,video/webm" onChange={(e) => handleFileUploadAndSend(e, 'video')} className="hidden" />
+              <input type="file" accept="video/*" onChange={(e) => handleFileUploadAndSend(e, 'video')} className="hidden" />
             </label>
             <label className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer">
               <FileText className="w-5 h-5 text-amber-600" />

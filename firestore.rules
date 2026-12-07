@@ -151,6 +151,18 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidDeviceLock(data) {
+      return data.keys().hasAll(['deviceId', 'boundUid', 'deviceName', 'platform', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['deviceId', 'boundUid', 'accountHint', 'deviceName', 'platform', 'createdAt', 'updatedAt']) &&
+        data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 128 &&
+        data.boundUid is string && data.boundUid.size() >= 1 && data.boundUid.size() <= 128 &&
+        (!('accountHint' in data) || (data.accountHint is string && data.accountHint.size() <= 40)) &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 60 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidNotificationItem(data) {
       return data.keys().hasAll(['uid', 'type', 'title', 'body', 'isRead', 'createdAt']) &&
         data.keys().hasOnly(['uid', 'type', 'title', 'body', 'refId', 'isRead', 'createdAt']) &&
@@ -669,6 +681,30 @@ service cloud.firestore {
         incoming().id == reportId &&
         incoming().createdAt == request.time;
       allow delete: if isVerifiedUser() && isValidId(reportId) && existing().reporterUid == request.auth.uid;
+    }
+
+    // 8. 1-Device-1-Account Hardware/Browser Lock Protocol
+    match /deviceLocks/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(deviceId) &&
+        isValidDeviceLock(incoming()) &&
+        incoming().deviceId == deviceId &&
+        incoming().boundUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(deviceId) &&
+        isValidDeviceLock(incoming()) &&
+        existing().boundUid == request.auth.uid &&
+        incoming().deviceId == existing().deviceId &&
+        incoming().boundUid == existing().boundUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['accountHint', 'deviceName', 'platform', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(deviceId) && (
+        existing().boundUid == request.auth.uid ||
+        !exists(/databases/$(database)/documents/users/$(existing().boundUid))
+      );
     }
   }
 }

@@ -46,6 +46,7 @@ import {
   saveCloudinaryConfig,
   uploadMediaFile,
 } from '../lib/chatService';
+import { getDeviceIdSync } from '../lib/deviceProtocol';
 import type {
   BlockedUser,
   DeviceSession,
@@ -844,9 +845,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center gap-2">
             <Laptop className="w-4 h-4 text-emerald-600" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Perangkat Terhubung &amp; Sesi Login ({devices.length})
+              Perangkat Terhubung &amp; Protokol 1 Perangkat 1 Akun ({devices.length})
             </h3>
           </div>
+
+          <div className="p-3.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                Protokol 1 Perangkat 1 Akun: Aktif
+              </span>
+              <span className="text-[11px] font-mono-num text-emerald-700 dark:text-emerald-400">
+                {getDeviceIdSync().slice(0, 14)}...
+              </span>
+            </div>
+            <p className="text-xs text-emerald-800/80 dark:text-emerald-200/80 leading-relaxed">
+              Perangkat ini terkunci eksklusif untuk akun @{myProfile.username}. Pendaftaran atau login akun lain di perangkat ini akan diblokir otomatis kecuali akun ini dihapus permanen.
+            </p>
+          </div>
+
           <div className="space-y-2">
             {devices.map((d) => (
               <div

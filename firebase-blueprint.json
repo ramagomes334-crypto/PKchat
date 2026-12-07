@@ -323,6 +323,21 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "callId", "senderUid", "targetUid", "type", "payload", "createdAt"]
+    },
+    "DeviceLock": {
+      "title": "DeviceLock",
+      "description": "Strict 1-Device-1-Account lock binding a persistent deviceId to a single PK Chat account UID.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "boundUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "accountHint": { "type": "string", "maxLength": 40 },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "platform": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "boundUid", "deviceName", "platform", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -397,6 +412,10 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/UserReport" },
       "description": "User abuse reports."
+    },
+    "/deviceLocks/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceLock" },
+      "description": "Enforces 1 Device = 1 Account protocol by binding each deviceId exclusively to one boundUid."
     }
   }
 }

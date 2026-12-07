@@ -23,9 +23,12 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   createStatusPost,
+  getCloudinaryConfig,
   getOrCreatePrivateConversation,
   recordStatusView,
+  saveCloudinaryConfig,
   sendMessage,
+  StaticUploadConfigError,
   uploadMediaFile,
 } from '../lib/chatService';
 import type { Contact, StatusPost, StatusView as StatusViewDoc, UserProfile } from '../types/chat';
@@ -61,6 +64,11 @@ export const StatusView: React.FC<StatusViewProps> = ({
   const [mediaUrl, setMediaUrl] = useState('');
   const [privacy, setPrivacy] = useState<'all' | 'contacts' | 'except'>('all');
   const [hiddenUids, setHiddenUids] = useState<string[]>([]);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [needsCloudinarySetup, setNeedsCloudinarySetup] = useState(false);
+  const [quickCloudName, setQuickCloudName] = useState(() => getCloudinaryConfig().cloudName);
+  const [quickUploadPreset, setQuickUploadPreset] = useState(() => getCloudinaryConfig().uploadPreset);
   const [submitting, setSubmitting] = useState(false);
 
   const [playlist, setPlaylist] = useState<StatusPost[]>([]);
@@ -119,30 +127,54 @@ export const StatusView: React.FC<StatusViewProps> = ({
     }
   }, [viewingStatus?.id]);
 
-  const handleMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleMediaUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    expectedType?: 'image' | 'video'
+  ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setSubmitting(true);
+
+    const inferredType: 'image' | 'video' =
+      expectedType ||
+      (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|3gp)$/i.test(file.name)
+        ? 'video'
+        : 'image');
+
+    setCreatorType(inferredType);
+    setUploadError(null);
+    setNeedsCloudinarySetup(false);
+    setUploadingMedia(true);
+
     try {
       const res = await uploadMediaFile(file);
       setMediaUrl(res.url);
-      setCreatorType(file.type.startsWith('video/') ? 'video' : 'image');
+      setCreatorType(res.mimeType?.startsWith('video/') ? 'video' : inferredType);
       showToast('Media status siap dipublikasikan', 'success');
     } catch (err: any) {
-      showToast(err?.message || 'Gagal mengunggah media status', 'error');
+      const msg = err?.message || 'Gagal mengunggah media status';
+      setUploadError(msg);
+      if (err instanceof StaticUploadConfigError || err?.code === 'STATIC_HOSTING_NEEDS_CLOUDINARY') {
+        setNeedsCloudinarySetup(true);
+      }
+      showToast(msg, 'error');
     } finally {
-      setSubmitting(false);
+      setUploadingMedia(false);
     }
   };
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingMedia) {
+      showToast('Tunggu unggahan media selesai terlebih dahulu', 'info');
+      return;
+    }
     if (creatorType === 'text' && !caption.trim()) {
       showToast('Tulis teks status terlebih dahulu', 'error');
       return;
     }
-    if ((creatorType === 'image' || creatorType === 'video') && !mediaUrl) {
-      showToast('Unggah foto atau video terlebih dahulu', 'error');
+    if ((creatorType === 'image' || creatorType === 'video') && !mediaUrl.trim()) {
+      showToast('Pilih atau unggah foto/video terlebih dahulu', 'error');
       return;
     }
     setSubmitting(true);
@@ -151,7 +183,7 @@ export const StatusView: React.FC<StatusViewProps> = ({
         author: myProfile,
         type: creatorType,
         caption: caption.trim(),
-        mediaUrl,
+        mediaUrl: mediaUrl.trim(),
         bgColor,
         emoji,
         privacy,
@@ -163,6 +195,8 @@ export const StatusView: React.FC<StatusViewProps> = ({
       setCaption('');
       setMediaUrl('');
       setEmoji('');
+      setUploadError(null);
+      setNeedsCloudinarySetup(false);
     } catch (err: any) {
       showToast(err?.message || 'Gagal membuat status', 'error');
     } finally {
@@ -378,8 +412,11 @@ export const StatusView: React.FC<StatusViewProps> = ({
             <div className="flex gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
               <button
                 type="button"
-                onClick={() => setCreatorType('text')}
-                className={`flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                onClick={() => {
+                  setCreatorType('text');
+                  setUploadError(null);
+                }}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                   creatorType === 'text'
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400'
@@ -387,14 +424,36 @@ export const StatusView: React.FC<StatusViewProps> = ({
               >
                 <Type className="w-3.5 h-3.5" /> Teks
               </button>
-              <label className="flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  if (creatorType !== 'image') setMediaUrl('');
+                  setCreatorType('image');
+                  setUploadError(null);
+                }}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  creatorType === 'image'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
                 <ImageIcon className="w-3.5 h-3.5" /> Foto
-                <input type="file" accept="image/*" onChange={handleMediaUpload} className="hidden" />
-              </label>
-              <label className="flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 cursor-pointer">
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (creatorType !== 'video') setMediaUrl('');
+                  setCreatorType('video');
+                  setUploadError(null);
+                }}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  creatorType === 'video'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
                 <Video className="w-3.5 h-3.5" /> Video
-                <input type="file" accept="video/mp4,video/webm" onChange={handleMediaUpload} className="hidden" />
-              </label>
+              </button>
             </div>
 
             {creatorType === 'text' ? (
@@ -414,19 +473,117 @@ export const StatusView: React.FC<StatusViewProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                {mediaUrl ? (
-                  <div className="rounded-2xl overflow-hidden bg-slate-900 max-h-60 flex items-center justify-center">
-                    {creatorType === 'image' ? (
-                      <img src={mediaUrl} alt="Preview status" className="max-h-60 object-contain" />
-                    ) : (
-                      <video src={mediaUrl} controls className="max-h-60 w-full" />
-                    )}
+                {uploadingMedia ? (
+                  <div className="rounded-2xl border border-dashed border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20 p-8 text-center space-y-2">
+                    <div className="w-6 h-6 mx-auto rounded-full border-2 border-emerald-600 border-t-transparent animate-spin" />
+                    <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                      Mengunggah {creatorType === 'image' ? 'foto' : 'video'} status...
+                    </div>
+                  </div>
+                ) : mediaUrl ? (
+                  <div className="space-y-2">
+                    <div className="rounded-2xl overflow-hidden bg-slate-900 max-h-60 flex items-center justify-center">
+                      {creatorType === 'image' ? (
+                        <img src={mediaUrl} alt="Preview status" className="max-h-60 object-contain" />
+                      ) : (
+                        <video
+                          src={mediaUrl}
+                          controls
+                          playsInline
+                          muted
+                          preload="metadata"
+                          className="max-h-60 w-full"
+                        />
+                      )}
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                      {creatorType === 'image' ? <ImageIcon className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
+                      Ganti {creatorType === 'image' ? 'Foto' : 'Video'}
+                      <input
+                        type="file"
+                        accept={creatorType === 'image' ? 'image/*' : 'video/*'}
+                        onChange={(e) => handleMediaUpload(e, creatorType)}
+                        className="hidden"
+                      />
+                    </label>
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500">
-                    Pilih foto atau video dari perangkat Anda
+                  <label className="block rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 p-7 text-center cursor-pointer transition-colors space-y-2">
+                    <div className="mx-auto w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
+                      {creatorType === 'image' ? <ImageIcon className="w-5 h-5" /> : <Video className="w-5 h-5" />}
+                    </div>
+                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Ketuk untuk pilih {creatorType === 'image' ? 'Foto' : 'Video'} dari perangkat
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {creatorType === 'image'
+                        ? 'JPG, PNG, WebP, HEIC · Otomatis dikompres agar cepat'
+                        : 'MP4, MOV, WebM, 3GP · Maksimal 30 MB'}
+                    </div>
+                    <input
+                      type="file"
+                      accept={creatorType === 'image' ? 'image/*' : 'video/*'}
+                      onChange={(e) => handleMediaUpload(e, creatorType)}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+
+                {uploadError && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+                    <p>{uploadError}</p>
+                    {needsCloudinarySetup && (
+                      <div className="pt-1 space-y-2 border-t border-rose-200 dark:border-rose-800/70">
+                        <p className="text-[11px] font-semibold">
+                          Atur Cloudinary Gratis (untuk hosting Cloudflare Pages) atau tempel URL media di bawah:
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={quickCloudName}
+                            onChange={(e) => setQuickCloudName(e.target.value)}
+                            placeholder="Cloud Name"
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            value={quickUploadPreset}
+                            onChange={(e) => setQuickUploadPreset(e.target.value)}
+                            placeholder="Unsigned Preset"
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!quickCloudName.trim() || !quickUploadPreset.trim()) {
+                              showToast('Isi Cloud Name dan Upload Preset', 'error');
+                              return;
+                            }
+                            saveCloudinaryConfig(quickCloudName, quickUploadPreset);
+                            setNeedsCloudinarySetup(false);
+                            setUploadError(null);
+                            showToast('Cloudinary disimpan! Silakan pilih foto/video lagi.', 'success');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                        >
+                          Simpan Cloudinary
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
+
+                {!mediaUrl && !uploadingMedia && (
+                  <input
+                    type="url"
+                    value={mediaUrl}
+                    onChange={(e) => setMediaUrl(e.target.value)}
+                    placeholder={`Atau tempel URL ${creatorType === 'image' ? 'foto' : 'video'} (https://...)`}
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                )}
+
                 <input
                   type="text"
                   value={caption}
@@ -507,10 +664,14 @@ export const StatusView: React.FC<StatusViewProps> = ({
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || uploadingMedia}
               className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
             >
-              {submitting ? 'Mempublikasikan...' : 'Bagikan Status Sekarang'}
+              {uploadingMedia
+                ? 'Mengunggah Media...'
+                : submitting
+                ? 'Mempublikasikan...'
+                : 'Bagikan Status Sekarang'}
             </button>
           </form>
         </div>
@@ -609,7 +770,13 @@ export const StatusView: React.FC<StatusViewProps> = ({
             ) : viewingStatus.type === 'image' ? (
               <img src={viewingStatus.mediaUrl} alt="Status" className="max-h-full max-w-full object-contain rounded-2xl" />
             ) : (
-              <video src={viewingStatus.mediaUrl} controls autoPlay className="max-h-full max-w-full rounded-2xl" />
+              <video
+                src={viewingStatus.mediaUrl}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-full max-w-full rounded-2xl"
+              />
             )}
 
             {viewingStatus.type !== 'text' && viewingStatus.caption && (
