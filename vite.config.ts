@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['darxchat-logo.webp'],
+        includeAssets: ['darxchat-logo.svg'],
         manifest: {
           id: '/',
           name: 'DarxChat — Pesan Instan Modern',
@@ -29,15 +29,15 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/darxchat-logo.webp',
+              src: '/darxchat-logo.svg',
               sizes: '512x512',
-              type: 'image/webp',
+              type: 'image/svg+xml',
               purpose: 'any',
             },
             {
-              src: '/darxchat-logo.webp',
+              src: '/darxchat-logo.svg',
               sizes: '512x512',
-              type: 'image/webp',
+              type: 'image/svg+xml',
               purpose: 'maskable',
             },
           ],        },
