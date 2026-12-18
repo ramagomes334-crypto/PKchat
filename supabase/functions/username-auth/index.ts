@@ -2,7 +2,7 @@
 // The service-role key stays in the Edge Function environment and is never sent to clients.
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? SERVICE_ROLE_KEY;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
 const EMAIL_DOMAIN = "login.darxchat.invalid";
 
 const json = (body: unknown, status = 200) =>
@@ -16,6 +16,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
+    if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY) return json({ error: "Konfigurasi autentikasi server belum lengkap." }, 503);
     const body = await req.json();
     const action = body?.action;
     const username = String(body?.username ?? "").trim().toLowerCase();
