@@ -167,7 +167,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
         await signOut(auth).catch(() => {});
         throw new DeviceProtocolError(msg, lockCheck.accountHint);
       }
-      setRememberedAccounts(rememberDeviceAccount({ uid: res.user.uid, identifier: res.user.email || '', displayName: res.user.displayName || res.user.email || 'Akun Google', photoURL: res.user.photoURL || '' }));
       showToast('Berhasil masuk dengan akun Google', 'success');
     } catch (err: any) {
       if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
