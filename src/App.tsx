@@ -236,7 +236,7 @@ function PKChatApp() {
         try {
           const lockCheck = await checkDeviceLockConflict(user.uid);
           if (lockCheck.conflict) {
-            const msg = `Batas 2 Akun per Perangkat: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}. Satu perangkat maksimal dapat memakai 2 akun DarxChat.`;
+            const msg = `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`;
             setDeviceLockError(msg);
             showToast(msg, 'error');
             await deleteUser(user).catch(() => {});
