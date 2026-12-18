@@ -3,11 +3,13 @@ import { AtSign, Lock, User as UserIcon, ShieldCheck } from 'lucide-react';
 import { sanitizeUsername } from '../lib/chatService';
 import {
   ensurePersistentDeviceId,
+  verifyAndBindDeviceLock,
   getRememberedDeviceAccounts,
   rememberDeviceAccount,
   type RememberedDeviceAccount,
 } from '../lib/deviceProtocol';
 import { loginWithUsername, registerWithUsername } from '../lib/supabaseAuth';
+import { supabase } from '../lib/supabase';
 import { PKLogo } from './PKLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useToast } from './ToastProvider';
@@ -56,10 +58,22 @@ export const AuthView: React.FC<AuthViewProps> = ({
       if (tab === 'register') {
         const name = displayName.trim() || clean;
         const result = await registerWithUsername(clean, password, name);
+        try {
+          await verifyAndBindDeviceLock(result.user.id, clean);
+        } catch (error) {
+          await supabase.auth.signOut();
+          throw error;
+        }
         setAccounts(rememberDeviceAccount({ uid: result.user.id, identifier: clean, displayName: name }));
         showToast('Akun DarxChat berhasil dibuat.', 'success');
       } else {
         const result = await loginWithUsername(clean, password);
+        try {
+          await verifyAndBindDeviceLock(result.user.id, clean);
+        } catch (error) {
+          await supabase.auth.signOut();
+          throw error;
+        }
         setAccounts(rememberDeviceAccount({ uid: result.user.id, identifier: clean, displayName: clean }));
         showToast('Berhasil masuk ke DarxChat.', 'success');
       }
