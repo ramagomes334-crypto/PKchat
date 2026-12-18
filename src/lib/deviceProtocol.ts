@@ -1,6 +1,4 @@
-import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
-import type { DeviceLock } from '../types/chat';
+import { supabase } from './supabase';
 
 const DEVICE_ID_KEY = 'pk_chat_device_id';
 const DEVICE_LOCK_KEY = 'pk_chat_device_lock';
@@ -385,11 +383,10 @@ export async function clearLocalDeviceLock(): Promise<void> {
  * Reads the server-side account bindings for this device.
  * A device may be linked to at most two distinct accounts.
  */
-function getBoundUids(data: DeviceLock & { boundUids?: string[] }): string[] {
-  const values = Array.isArray(data.boundUids) ? data.boundUids : data.boundUid ? [data.boundUid] : [];
-  return [...new Set(values.filter((value) => typeof value === 'string' && value.length > 0))];
-}
-
+/**
+ * Supabase RPC enforces the two-account device limit atomically on the server.
+ * The signed-in Supabase session determines the UID; a client cannot claim another user.
+ */
 export async function checkDeviceLockConflict(uid: string): Promise<{
   conflict: boolean;
   deviceId: string;
@@ -398,31 +395,23 @@ export async function checkDeviceLockConflict(uid: string): Promise<{
   boundUids?: string[];
 }> {
   const deviceId = await ensurePersistentDeviceId();
-  const lockRef = doc(db, 'deviceLocks', deviceId);
-  try {
-    const lockSnap = await getDoc(lockRef);
-    if (!lockSnap.exists()) return { conflict: false, deviceId, boundUids: [] };
-    const data = lockSnap.data() as DeviceLock & { boundUids?: string[] };
-    const boundUids = getBoundUids(data);
-    if (boundUids.includes(uid)) {
-      await setLocalDeviceLock({ uid, accountHint: data.accountHint || '' });
-      return { conflict: false, deviceId, boundUid: uid, accountHint: data.accountHint, boundUids };
+  const info = getDeviceInfoFromBrowser(deviceId);
+  const local = getLocalDeviceLockSync();
+  const { error } = await supabase.rpc('claim_device_account', {
+    p_device_id: deviceId,
+    p_account_hint: local?.accountHint || 'akun terdaftar',
+    p_device_name: info.deviceName,
+    p_platform: info.platform,
+  });
+  if (error) {
+    if (error.message?.includes('DEVICE_ACCOUNT_LIMIT_REACHED')) {
+      return { conflict: true, deviceId, boundUid: local?.uid, accountHint: local?.accountHint || 'akun lain' };
     }
-    if (boundUids.length >= 2) {
-      const otherUid = boundUids[0];
-      await setLocalDeviceLock({ uid: otherUid, accountHint: data.accountHint || '' });
-      return { conflict: true, deviceId, boundUid: otherUid, accountHint: data.accountHint || 'akun lain', boundUids };
-    }
-    return { conflict: false, deviceId, boundUid: boundUids[0], accountHint: data.accountHint, boundUids };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `deviceLocks/${deviceId}`);
+    throw new Error(error.message || 'Gagal memeriksa batas akun perangkat.');
   }
+  return { conflict: false, deviceId, boundUid: uid };
 }
 
-/**
- * Atomically binds an account to this device. The Firestore transaction and
- * security rules enforce a maximum of two unique account UIDs per device.
- */
 export async function verifyAndBindDeviceLock(
   uid: string,
   username?: string,
@@ -430,85 +419,29 @@ export async function verifyAndBindDeviceLock(
 ): Promise<{ deviceId: string; accountHint: string }> {
   const deviceId = await ensurePersistentDeviceId();
   const info = getDeviceInfoFromBrowser(deviceId);
-  const lockRef = doc(db, 'deviceLocks', deviceId);
   const hint = maskAccountHint(username, email);
-  try {
-    const finalHint = await runTransaction(db, async (transaction) => {
-      const lockSnap = await transaction.get(lockRef);
-      if (!lockSnap.exists()) {
-        transaction.set(lockRef, {
-          deviceId,
-          boundUid: uid,
-          boundUids: [uid],
-          accountHint: hint,
-          deviceName: info.deviceName,
-          platform: info.platform,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        return hint;
-      }
-      const data = lockSnap.data() as DeviceLock & { boundUids?: string[] };
-      const boundUids = getBoundUids(data);
-      if (boundUids.includes(uid)) {
-        const nextHint = hint !== 'akun terdaftar' ? hint : data.accountHint || hint;
-        transaction.update(lockRef, {
-          boundUids,
-          accountHint: nextHint,
-          deviceName: info.deviceName,
-          platform: info.platform,
-          updatedAt: serverTimestamp(),
-        });
-        return nextHint;
-      }
-      if (boundUids.length >= 2) {
-        throw new DeviceProtocolError(
-          `Batas 2 akun per perangkat tercapai. Hapus salah satu akun dari perangkat ini sebelum menambahkan akun lain.`,
-          data.accountHint || ''
-        );
-      }
-      const nextUids = [...boundUids, uid];
-      transaction.update(lockRef, {
-        boundUids: nextUids,
-        accountHint: data.accountHint || hint,
-        deviceName: info.deviceName,
-        platform: info.platform,
-        updatedAt: serverTimestamp(),
-      });
-      return hint;
-    });
-    await setLocalDeviceLock({ uid, accountHint: finalHint });
-    return { deviceId, accountHint: finalHint };
-  } catch (err: any) {
-    if (err instanceof DeviceProtocolError) throw err;
-    handleFirestoreError(err, OperationType.WRITE, `deviceLocks/${deviceId}`);
-    throw err;
+  const { error } = await supabase.rpc('claim_device_account', {
+    p_device_id: deviceId,
+    p_account_hint: hint,
+    p_device_name: info.deviceName,
+    p_platform: info.platform,
+  });
+  if (error) {
+    if (error.message?.includes('DEVICE_ACCOUNT_LIMIT_REACHED')) {
+      throw new DeviceProtocolError(
+        'Batas 2 akun per perangkat tercapai. Hapus salah satu akun dari perangkat ini sebelum menambahkan akun lain.',
+        hint
+      );
+    }
+    throw new Error(error.message || 'Gagal mengikat akun ke perangkat.');
   }
+  await setLocalDeviceLock({ uid, accountHint: hint });
+  return { deviceId, accountHint: hint };
 }
 
 export async function releaseDeviceLockOnAccountDelete(uid: string): Promise<void> {
   const deviceId = await ensurePersistentDeviceId();
-  try {
-    const lockRef = doc(db, 'deviceLocks', deviceId);
-    await runTransaction(db, async (transaction) => {
-      const snap = await transaction.get(lockRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as DeviceLock & { boundUids?: string[] };
-      const boundUids = getBoundUids(data);
-      if (!boundUids.includes(uid)) return;
-      const remaining = boundUids.filter((boundUid) => boundUid !== uid);
-      if (remaining.length === 0) {
-        transaction.delete(lockRef);
-      } else {
-        transaction.update(lockRef, {
-          boundUids: remaining,
-          boundUid: remaining[0],
-          updatedAt: serverTimestamp(),
-        });
-      }
-    });
-  } catch {
-    // Ignore if lock doesn't exist or is already released.
-  }
-  await clearLocalDeviceLock();
+  await supabase.rpc('release_device_account', { p_device_id: deviceId }).catch(() => {});
+  const local = getLocalDeviceLockSync();
+  if (local?.uid === uid) await clearLocalDeviceLock();
 }
