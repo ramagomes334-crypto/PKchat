@@ -1,14 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  createUserWithEmailAndPassword,
-  deleteUser,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  User,
-} from 'firebase/auth';
+import type { User } from '@supabase/supabase-js';
 import {
   ArrowRight,
   AtSign,
@@ -22,11 +13,8 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db, googleAuthProvider } from '../lib/firebase';
 import {
   checkUsernameAvailable,
-  hashPasswordClient,
   sanitizeUsername,
   saveUserOnboarding,
   uploadMediaFile,
@@ -42,12 +30,14 @@ import {
   type RememberedDeviceAccount,
 } from '../lib/deviceProtocol';
 import { ensureE2EEKeyPair } from '../lib/e2ee';
+import { loginWithUsername, registerWithUsername } from '../lib/supabaseAuth';
+import { supabase } from '../lib/supabase';
 import { Avatar, PKLogo } from './PKLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useToast } from './ToastProvider';
 
 interface AuthViewProps {
-  firebaseUser: User | null;
+  firebaseUser: (User & { displayName?: string; photoURL?: string }) | null;
   needsOnboarding: boolean;
   deviceLockError?: string | null;
   onClearDeviceLockError?: () => void;
@@ -63,7 +53,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 }) => {
   const { showToast } = useToast();
   const [authTab, setAuthTab] = useState<'login' | 'register' | 'forgot'>('login');
-  const [registerMode, setRegisterMode] = useState<'username' | 'email'>('username');
+  const registerMode = 'username' as const;
   const [identifier, setIdentifier] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regDisplayName, setRegDisplayName] = useState('');
@@ -78,11 +68,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [displayName, setDisplayName] = useState(firebaseUser?.displayName || '');
   const [bio, setBio] = useState('Tersedia di DarxChat');
-  const [phone, setPhone] = useState('');
-  const [phoneSearchable, setPhoneSearchable] = useState(true);
-  const [accountPin, setAccountPin] = useState('');
-  const [photoURL, setPhotoURL] = useState(firebaseUser?.photoURL || '');
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [localLock, setLocalLock] = useState<LocalDeviceLock | null>(null);
   const [rememberedAccounts, setRememberedAccounts] = useState<RememberedDeviceAccount[]>([]);
 
@@ -97,8 +82,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   useEffect(() => {
     if (firebaseUser) {
       setDisplayName((prev) => prev || firebaseUser.displayName || firebaseUser.email?.split('@')[0] || '');
-      setPhotoURL((prev) => prev || firebaseUser.photoURL || '');
-      if (!username && firebaseUser.email) {
+        if (!username && firebaseUser.email) {
         const base = sanitizeUsername(firebaseUser.email.split('@')[0]);
         if (base.length >= 3) setUsername(base);
       }
@@ -151,139 +135,32 @@ export const AuthView: React.FC<AuthViewProps> = ({
     return err?.message || 'Autentikasi gagal. Periksa kembali data Anda.';
   };
 
-  const handleGoogleSignIn = async () => {
-    setLoading(true);
-    setProviderHint(null);
-    onClearDeviceLockError?.();
-    try {
-      const res = await signInWithPopup(auth, googleAuthProvider);
-      const lockCheck = await checkDeviceLockConflict(res.user.uid);
-      if (lockCheck.conflict) {
-        const msg = `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`;
-        const profileSnap = await getDoc(doc(db, 'users', res.user.uid)).catch(() => null);
-        if (!profileSnap?.exists()) {
-          await deleteUser(res.user).catch(() => {});
-        }
-        await signOut(auth).catch(() => {});
-        throw new DeviceProtocolError(msg, lockCheck.accountHint);
-      }
-      showToast('Berhasil masuk dengan akun Google', 'success');
-    } catch (err: any) {
-      if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
-        const msg = mapAuthError(err);
-        if (err?.code === 'auth/unauthorized-domain' || err instanceof DeviceProtocolError) {
-          setProviderHint(msg);
-        }
-        showToast(msg, 'error');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setProviderHint(null);
     onClearDeviceLockError?.();
     try {
-      if (authTab === 'forgot') {
-        const trimmed = identifier.trim();
-        if (!trimmed.includes('@')) {
-          showToast('Reset sandi via tautan hanya berlaku untuk akun yang terdaftar dengan email.', 'info');
-          setLoading(false);
-          return;
-        }
-        await sendPasswordResetEmail(auth, trimmed);
-        showToast('Tautan reset kata sandi telah dikirim ke email Anda.', 'success');
-        setAuthTab('login');
-      } else if (authTab === 'register' && registerMode === 'username') {
-        const cleanUser = sanitizeUsername(regUsername);
-        if (cleanUser.length < 3) {
-          showToast('Username minimal 3 karakter (huruf kecil, angka, atau _)', 'error');
-          setLoading(false);
-          return;
-        }
-        const finalName = regDisplayName.trim() || cleanUser;
-        setCreatingUsernameAccount(true);
-        const cred = await createUserWithEmailAndPassword(auth, `${cleanUser}@pkchat.local`, password);
-        try {
-          const e2eePublicKey = (await ensureE2EEKeyPair(cred.user.uid)) || '';
-          await saveUserOnboarding({
-            uid: cred.user.uid,
-            email: '',
-            username: cleanUser,
-            displayName: finalName,
-            bio: 'Tersedia di DarxChat',
-            phone: '',
-            phoneSearchable: false,
-            photoURL: '',
-            e2eePublicKey,
-            otpVerified: true,
-          });
-          setRememberedAccounts(rememberDeviceAccount({ uid: cred.user.uid, identifier: cleanUser, displayName: finalName }));
-          showToast(`Selamat datang, @${cleanUser}!`, 'success');
-          onOnboardingComplete();
-        } catch (profileErr: any) {
-          await deleteUser(cred.user).catch(() => {});
-          await signOut(auth).catch(() => {});
-          throw profileErr;
-        } finally {
-          setCreatingUsernameAccount(false);
-        }
-      } else if (authTab === 'register') {
-        const cred = await createUserWithEmailAndPassword(auth, identifier.trim(), password);
-        const lockCheck = await checkDeviceLockConflict(cred.user.uid);
-        if (lockCheck.conflict) {
-          await deleteUser(cred.user).catch(() => {});
-          await signOut(auth).catch(() => {});
-          throw new DeviceProtocolError(
-            `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`,
-            lockCheck.accountHint
-          );
-        }
-        setRememberedAccounts(rememberDeviceAccount({ uid: cred.user.uid, identifier: identifier.trim(), displayName: cred.user.displayName || identifier.trim() }));
-        await sendEmailVerification(cred.user);
-        showToast('Akun dibuat. Silakan verifikasi email Anda lalu lengkapi profil.', 'success');
+      const cleanUser = sanitizeUsername(authTab === 'register' ? regUsername : identifier);
+      if (cleanUser.length < 3) throw new Error('Username minimal 3 karakter (huruf kecil, angka, atau _).');
+      if (password.length < 6) throw new Error('Kata sandi minimal 6 karakter.');
+      if (authTab === 'register') {
+        const display = regDisplayName.trim() || cleanUser;
+        const result = await registerWithUsername(cleanUser, password, display);
+        const accounts = rememberDeviceAccount({ uid: result.user.id, identifier: cleanUser, displayName: display });
+        setRememberedAccounts(accounts);
+        showToast(`Selamat datang, @${cleanUser}!`, 'success');
       } else {
-        const rawInput = identifier.trim();
-        let loginEmail = rawInput;
-        if (!rawInput.includes('@')) {
-          const cleanUser = sanitizeUsername(rawInput);
-          if (cleanUser.length < 3) {
-            showToast('Masukkan username (minimal 3 karakter) atau email yang valid.', 'error');
-            setLoading(false);
-            return;
-          }
-          loginEmail = `${cleanUser}@pkchat.local`;
-        }
-        const cred = await signInWithEmailAndPassword(auth, loginEmail, password);
-        const lockCheck = await checkDeviceLockConflict(cred.user.uid);
-        if (lockCheck.conflict) {
-          await signOut(auth).catch(() => {});
-          throw new DeviceProtocolError(
-            `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`,
-            lockCheck.accountHint
-          );
-        }
-        const savedIdentifier = loginEmail.endsWith('@pkchat.local') ? loginEmail.replace('@pkchat.local', '') : loginEmail;
-        setRememberedAccounts(rememberDeviceAccount({ uid: cred.user.uid, identifier: savedIdentifier, displayName: cred.user.displayName || savedIdentifier, photoURL: cred.user.photoURL || '' }));
-        showToast('Berhasil masuk ke DarxChat', 'success');
+        const result = await loginWithUsername(cleanUser, password);
+        setRememberedAccounts(rememberDeviceAccount({ uid: result.user.id, identifier: cleanUser, displayName: cleanUser }));
+        showToast(`Berhasil masuk sebagai @${cleanUser}`, 'success');
       }
+      onOnboardingComplete();
     } catch (err: any) {
-      if (err?.code === 'auth/operation-not-allowed') {
-        setProviderHint(
-          'Login Username/Email & Password belum diaktifkan di Firebase Console (Authentication → Sign-in method → Email/Password). Aktifkan sekali di Firebase Console, atau gunakan Lanjutkan dengan Google.'
-        );
-      } else {
-        const msg = mapAuthError(err);
-        if (err?.code === 'auth/unauthorized-domain' || err instanceof DeviceProtocolError) {
-          setProviderHint(msg);
-        }
-        showToast(msg, 'error');
-      }
+      showToast(err?.message || 'Autentikasi gagal. Periksa username dan kata sandi.', 'error');
     } finally {
       setLoading(false);
+      setCreatingUsernameAccount(false);
     }
   };
 
@@ -302,71 +179,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
     }
   };
 
-  const handleResendVerification = async () => {
-    if (!firebaseUser) return;
-    setLoading(true);
-    try {
-      await sendEmailVerification(firebaseUser);
-      showToast('Email verifikasi dikirim ulang. Periksa kotak masuk Anda.', 'success');
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal mengirim email verifikasi', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleCompleteOnboarding = async () => {
-    if (!firebaseUser) return;
-    const cleanUser = sanitizeUsername(username);
-    if (cleanUser.length < 3 || usernameAvailable === false) {
-      showToast('Pilih username unik yang tersedia (minimal 3 karakter)', 'error');
-      return;
-    }
-    if (!displayName.trim()) {
-      showToast('Nama tampilan wajib diisi', 'error');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const isLocalUsernameAcct = Boolean(firebaseUser.email?.endsWith('@pkchat.local'));
-      await firebaseUser.reload();
-      if (!isLocalUsernameAcct && !firebaseUser.emailVerified) {
-        showToast('Silakan klik tautan verifikasi di email Anda terlebih dahulu, lalu coba lagi.', 'error');
-        setLoading(false);
-        return;
-      }
-
-      await firebaseUser.getIdToken(true);
-
-      let passwordHash: string | undefined;
-      if (accountPin.trim().length >= 6) {
-        passwordHash = await hashPasswordClient(accountPin.trim());
-      }
-
-      const e2eePublicKey = (await ensureE2EEKeyPair(firebaseUser.uid)) || '';
-
-      await saveUserOnboarding({
-        uid: firebaseUser.uid,
-        email: firebaseUser.email || '',
-        username: cleanUser,
-        displayName: displayName.trim(),
-        bio: bio.trim(),
-        phone: phone.trim(),
-        phoneSearchable,
-        photoURL,
-        e2eePublicKey,
-        passwordHash,
-        otpVerified: Boolean(firebaseUser.emailVerified || isLocalUsernameAcct),
-      });
-
-      showToast('Profil DarxChat siap digunakan!', 'success');
-      onOnboardingComplete();
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal menyimpan profil', 'error');
-    } finally {
-      setLoading(false);
-    }
+    showToast('Profil akun sudah dibuat saat pendaftaran.', 'info');
+    onOnboardingComplete();
   };
 
   if (creatingUsernameAccount) {
