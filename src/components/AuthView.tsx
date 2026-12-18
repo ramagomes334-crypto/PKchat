@@ -154,7 +154,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       const res = await signInWithPopup(auth, googleAuthProvider);
       const lockCheck = await checkDeviceLockConflict(res.user.uid);
       if (lockCheck.conflict) {
-        const msg = `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`;
+        const msg = `Batas 2 Akun per Perangkat: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`;
         const profileSnap = await getDoc(doc(db, 'users', res.user.uid)).catch(() => null);
         if (!profileSnap?.exists()) {
           await deleteUser(res.user).catch(() => {});
@@ -232,7 +232,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           await deleteUser(cred.user).catch(() => {});
           await signOut(auth).catch(() => {});
           throw new DeviceProtocolError(
-            `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
+            `Batas 2 Akun per Perangkat: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
             lockCheck.accountHint
           );
         }
@@ -255,7 +255,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         if (lockCheck.conflict) {
           await signOut(auth).catch(() => {});
           throw new DeviceProtocolError(
-            `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
+            `Batas 2 Akun per Perangkat: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
             lockCheck.accountHint
           );
         }
@@ -720,7 +720,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <div className="mb-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 p-2.5 text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed flex items-start gap-2">
               <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <strong>Protokol 1 Perangkat 1 Akun:</strong> Perangkat ini terikat ke akun{' '}
+                <strong>Batas 2 Akun per Perangkat:</strong> Perangkat ini menyimpan salah satu akun: {' '}
                 <strong>{localLock.accountHint || 'terdaftar'}</strong>. Pendaftaran atau login akun lain di perangkat ini akan ditolak.
               </span>
             </div>
