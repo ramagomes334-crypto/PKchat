@@ -1,9 +1,8 @@
-import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
-import type { DeviceLock } from '../types/chat';
+import { supabase } from './supabase';
 
 const DEVICE_ID_KEY = 'pk_chat_device_id';
 const DEVICE_LOCK_KEY = 'pk_chat_device_lock';
+const SAVED_ACCOUNTS_KEY = 'darxchat_saved_accounts';
 const IDB_NAME = 'pk_chat_protocol_db';
 const IDB_STORE = 'kv';
 const CACHE_NAME = 'pk-chat-device-protocol';
@@ -13,6 +12,39 @@ const CACHE_LOCK_URL = '/__pk_device_lock__';
 export interface LocalDeviceLock {
   uid: string;
   accountHint: string;
+}
+
+export interface RememberedDeviceAccount {
+  uid: string;
+  identifier: string;
+  displayName: string;
+  photoURL?: string;
+}
+
+/** Store account labels only. Passwords and authentication tokens are never stored here. */
+export function getRememberedDeviceAccounts(): RememberedDeviceAccount[] {
+  try {
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.uid === 'string' && typeof item.identifier === 'string')
+      .slice(0, 2);
+  } catch {
+    return [];
+  }
+}
+
+export function rememberDeviceAccount(account: RememberedDeviceAccount): RememberedDeviceAccount[] {
+  const accounts = getRememberedDeviceAccounts().filter((item) => item.uid !== account.uid);
+  const next = [account, ...accounts].slice(0, 2);
+  try {
+    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+  } catch {
+    // Remembering an account is optional if storage is unavailable.
+  }
+  return next;
 }
 
 export class DeviceProtocolError extends Error {
@@ -348,51 +380,38 @@ export async function clearLocalDeviceLock(): Promise<void> {
 }
 
 /**
- * Checks if the current device is already bound to a different active PK Chat account.
- * Does NOT create a lock if unlocked (safe before onboarding completes).
+ * Reads the server-side account bindings for this device.
+ * A device may be linked to at most two distinct accounts.
+ */
+/**
+ * Supabase RPC enforces the two-account device limit atomically on the server.
+ * The signed-in Supabase session determines the UID; a client cannot claim another user.
  */
 export async function checkDeviceLockConflict(uid: string): Promise<{
   conflict: boolean;
   deviceId: string;
   boundUid?: string;
   accountHint?: string;
+  boundUids?: string[];
 }> {
   const deviceId = await ensurePersistentDeviceId();
-  const lockRef = doc(db, 'deviceLocks', deviceId);
-
-  try {
-    const lockSnap = await getDoc(lockRef);
-    if (!lockSnap.exists()) {
-      return { conflict: false, deviceId };
+  const info = getDeviceInfoFromBrowser(deviceId);
+  const local = getLocalDeviceLockSync();
+  const { error } = await supabase.rpc('claim_device_account', {
+    p_device_id: deviceId,
+    p_account_hint: local?.accountHint || 'akun terdaftar',
+    p_device_name: info.deviceName,
+    p_platform: info.platform,
+  });
+  if (error) {
+    if (error.message?.includes('DEVICE_ACCOUNT_LIMIT_REACHED')) {
+      return { conflict: true, deviceId, boundUid: local?.uid, accountHint: local?.accountHint || 'akun lain' };
     }
-
-    const data = lockSnap.data() as DeviceLock;
-    if (data.boundUid === uid) {
-      await setLocalDeviceLock({ uid, accountHint: data.accountHint || '' });
-      return { conflict: false, deviceId, boundUid: uid, accountHint: data.accountHint };
-    }
-
-    // Verify whether the bound account still exists in /users
-    const boundUserSnap = await getDoc(doc(db, 'users', data.boundUid));
-    if (boundUserSnap.exists()) {
-      const hint = data.accountHint || '';
-      await setLocalDeviceLock({ uid: data.boundUid, accountHint: hint });
-      return { conflict: true, deviceId, boundUid: data.boundUid, accountHint: hint };
-    }
-
-    // Bound user was deleted or database was wiped -> release stale lock
-    await deleteDoc(lockRef).catch(() => {});
-    await clearLocalDeviceLock();
-    return { conflict: false, deviceId };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `deviceLocks/${deviceId}`);
+    throw new Error(error.message || 'Gagal memeriksa batas akun perangkat.');
   }
+  return { conflict: false, deviceId, boundUid: uid };
 }
 
-/**
- * Enforces the 1-Device-1-Account protocol in Firestore and binds this deviceId exclusively to `uid`.
- * Throws DeviceProtocolError if another active account owns this device.
- */
 export async function verifyAndBindDeviceLock(
   uid: string,
   username?: string,
@@ -400,75 +419,30 @@ export async function verifyAndBindDeviceLock(
 ): Promise<{ deviceId: string; accountHint: string }> {
   const deviceId = await ensurePersistentDeviceId();
   const info = getDeviceInfoFromBrowser(deviceId);
-  const lockRef = doc(db, 'deviceLocks', deviceId);
   const hint = maskAccountHint(username, email);
-
-  const lockSnap = await getDoc(lockRef);
-  if (lockSnap.exists()) {
-    const data = lockSnap.data() as DeviceLock;
-    if (data.boundUid !== uid) {
-      const boundUserSnap = await getDoc(doc(db, 'users', data.boundUid));
-      if (boundUserSnap.exists()) {
-        const existingHint = data.accountHint || '';
-        await setLocalDeviceLock({ uid: data.boundUid, accountHint: existingHint });
-        throw new DeviceProtocolError(
-          `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${existingHint || 'lain'}. Satu perangkat hanya dapat dipakai untuk 1 akun PK Chat.`,
-          existingHint
-        );
-      }
-      // Stale lock (user was deleted/wiped) -> remove before claiming
-      await deleteDoc(lockRef);
-    } else {
-      // Same bound UID: refresh metadata
-      const finalHint = hint !== 'akun terdaftar' ? hint : data.accountHint || hint;
-      await updateDoc(lockRef, {
-        accountHint: finalHint,
-        deviceName: info.deviceName,
-        platform: info.platform,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
-      await setLocalDeviceLock({ uid, accountHint: finalHint });
-      return { deviceId, accountHint: finalHint };
-    }
-  }
-
-  try {
-    await setDoc(lockRef, {
-      deviceId,
-      boundUid: uid,
-      accountHint: hint,
-      deviceName: info.deviceName,
-      platform: info.platform,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    await setLocalDeviceLock({ uid, accountHint: hint });
-    return { deviceId, accountHint: hint };
-  } catch (err: any) {
-    // Re-check in case of concurrent tab race
-    const raceSnap = await getDoc(lockRef).catch(() => null);
-    if (raceSnap?.exists() && raceSnap.data().boundUid !== uid) {
-      const raceHint = raceSnap.data().accountHint || '';
-      await setLocalDeviceLock({ uid: raceSnap.data().boundUid, accountHint: raceHint });
+  const { error } = await supabase.rpc('claim_device_account', {
+    p_device_id: deviceId,
+    p_account_hint: hint,
+    p_device_name: info.deviceName,
+    p_platform: info.platform,
+  });
+  if (error) {
+    if (error.message?.includes('DEVICE_ACCOUNT_LIMIT_REACHED')) {
       throw new DeviceProtocolError(
-        `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat ke akun ${raceHint || 'lain'}.`,
-        raceHint
+        'Batas 2 akun per perangkat tercapai. Hapus salah satu akun dari perangkat ini sebelum menambahkan akun lain.',
+        hint
       );
     }
-    handleFirestoreError(err, OperationType.WRITE, `deviceLocks/${deviceId}`);
+    throw new Error(error.message || 'Gagal mengikat akun ke perangkat.');
   }
+  await setLocalDeviceLock({ uid, accountHint: hint });
+  return { deviceId, accountHint: hint };
 }
 
 export async function releaseDeviceLockOnAccountDelete(uid: string): Promise<void> {
   const deviceId = await ensurePersistentDeviceId();
-  try {
-    const lockRef = doc(db, 'deviceLocks', deviceId);
-    const snap = await getDoc(lockRef);
-    if (snap.exists() && snap.data().boundUid === uid) {
-      await deleteDoc(lockRef);
-    }
-  } catch {
-    // Ignore if lock doesn't exist or already deleted
-  }
-  await clearLocalDeviceLock();
+  const { error } = await supabase.rpc('release_device_account', { p_device_id: deviceId });
+  if (error) console.warn('Gagal melepas akun perangkat di Supabase:', error.message);
+  const local = getLocalDeviceLockSync();
+  if (local?.uid === uid) await clearLocalDeviceLock();
 }

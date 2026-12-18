@@ -1,0 +1,8 @@
+{
+  "appId": "com.darxchat.app",
+  "appName": "DarxChat",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

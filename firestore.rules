@@ -152,15 +152,21 @@ service cloud.firestore {
     }
 
     function isValidDeviceLock(data) {
-      return data.keys().hasAll(['deviceId', 'boundUid', 'deviceName', 'platform', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['deviceId', 'boundUid', 'accountHint', 'deviceName', 'platform', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['deviceId', 'boundUid', 'boundUids', 'deviceName', 'platform', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['deviceId', 'boundUid', 'boundUids', 'accountHint', 'deviceName', 'platform', 'createdAt', 'updatedAt']) &&
         data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 128 &&
         data.boundUid is string && data.boundUid.size() >= 1 && data.boundUid.size() <= 128 &&
+        data.boundUids is list && data.boundUids.size() >= 1 && data.boundUids.size() <= 2 &&
+        data.boundUid == data.boundUids[0] &&
         (!('accountHint' in data) || (data.accountHint is string && data.accountHint.size() <= 40)) &&
         data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
         data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function deviceLockUids(data) {
+      return ('boundUids' in data) ? data.boundUids : [data.boundUid];
     }
 
     function isValidNotificationItem(data) {
@@ -683,7 +689,7 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(reportId) && existing().reporterUid == request.auth.uid;
     }
 
-    // 8. 1-Device-1-Account Hardware/Browser Lock Protocol
+    // 8. Device account limit: at most two accounts per device.
     match /deviceLocks/{deviceId} {
       allow get: if isSignedIn() && isValidId(deviceId);
       allow list: if false;
@@ -691,20 +697,37 @@ service cloud.firestore {
         isValidDeviceLock(incoming()) &&
         incoming().deviceId == deviceId &&
         incoming().boundUid == request.auth.uid &&
+        incoming().boundUids == [request.auth.uid] &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() && isValidId(deviceId) &&
         isValidDeviceLock(incoming()) &&
-        existing().boundUid == request.auth.uid &&
         incoming().deviceId == existing().deviceId &&
-        incoming().boundUid == existing().boundUid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['accountHint', 'deviceName', 'platform', 'updatedAt']);
-      allow delete: if isVerifiedUser() && isValidId(deviceId) && (
-        existing().boundUid == request.auth.uid ||
-        !exists(/databases/$(database)/documents/users/$(existing().boundUid))
-      );
+        incoming().updatedAt == request.time && (
+          // Existing account refreshes its own device metadata.
+          (request.auth.uid in deviceLockUids(existing()) &&
+            incoming().boundUids == deviceLockUids(existing()) &&
+            incoming().boundUid == existing().boundUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['boundUids', 'accountHint', 'deviceName', 'platform', 'updatedAt'])) ||
+          // Add a second account only; never allow a third.
+          (deviceLockUids(existing()).size() == 1 &&
+            incoming().boundUids.size() == 2 &&
+            incoming().boundUids[0] == deviceLockUids(existing())[0] &&
+            incoming().boundUids[1] == request.auth.uid &&
+            incoming().boundUid == existing().boundUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['boundUids', 'accountHint', 'deviceName', 'platform', 'updatedAt'])) ||
+          // An account may remove only its own binding.
+          (request.auth.uid in deviceLockUids(existing()) &&
+            incoming().boundUids.size() == deviceLockUids(existing()).size() - 1 &&
+            incoming().boundUids.size() == 1 &&
+            incoming().boundUid == incoming().boundUids[0] &&
+            !(request.auth.uid in incoming().boundUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['boundUids', 'boundUid', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(deviceId) &&
+        (request.auth.uid in deviceLockUids(existing()) ||
+          !exists(/databases/$(database)/documents/users/$(existing().boundUid)));
     }
   }
 }

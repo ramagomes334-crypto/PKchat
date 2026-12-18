@@ -198,8 +198,8 @@ function PKChatApp() {
       .reduce((sum, s) => sum + s.unreadCount, 0);
     document.title =
       unreadMsgs > 0
-        ? `(${unreadMsgs}) PK Chat — Pesan Instan Modern`
-        : 'PK Chat — Pesan Instan Modern & Terenkripsi';
+        ? `(${unreadMsgs}) DarxChat — Pesan Instan Modern`
+        : 'DarxChat — Pesan Instan Modern & Terenkripsi';
   }, [memberStates]);
 
   // Listen to Firebase Auth
@@ -236,7 +236,7 @@ function PKChatApp() {
         try {
           const lockCheck = await checkDeviceLockConflict(user.uid);
           if (lockCheck.conflict) {
-            const msg = `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}. Satu perangkat hanya dapat dipakai untuk 1 akun PK Chat.`;
+            const msg = `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`;
             setDeviceLockError(msg);
             showToast(msg, 'error');
             await deleteUser(user).catch(() => {});
@@ -425,7 +425,7 @@ function PKChatApp() {
           handledIncomingCallsRef.current.add(incoming.id);
           if (settings.notifyCalls) {
             sendBrowserNotification(
-              'Panggilan Masuk · PK Chat',
+              'Panggilan Masuk · DarxChat',
               `${incoming.callerName || 'Seseorang'} mengundang Anda ke panggilan ${incoming.type === 'video' ? 'video' : 'suara'}`,
               incoming.id
             );
@@ -902,7 +902,7 @@ function PKChatApp() {
       <div className="h-dvh w-full overflow-hidden flex items-center justify-center bg-white dark:bg-[#0B1014]">
         <div className="flex flex-col items-center gap-3">
           <PKLogo size={46} />
-          <p className="text-xs text-slate-500 dark:text-slate-400">Memuat PK Chat...</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Memuat DarxChat...</p>
         </div>
       </div>
     );
@@ -928,7 +928,7 @@ function PKChatApp() {
       <div className="h-dvh w-full overflow-hidden flex items-center justify-center bg-white dark:bg-[#0B1014]">
         <div className="flex flex-col items-center gap-3">
           <PKLogo size={46} />
-          <p className="text-xs text-slate-500 dark:text-slate-400">Menyiapkan ruang obrolan PK Chat...</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Menyiapkan ruang obrolan DarxChat...</p>
         </div>
       </div>
     );
@@ -972,7 +972,7 @@ function PKChatApp() {
       {/* Desktop Navigation Rail */}
       <nav className="hidden lg:flex w-[72px] shrink-0 flex-col items-center justify-between py-3.5 border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E151B]">
         <div className="flex flex-col items-center gap-3">
-          <button onClick={() => setActiveTab('chats')} title="PK Chat">
+          <button onClick={() => setActiveTab('chats')} title="DarxChat">
             <PKLogo size={36} showWordmark={false} />
           </button>
 
@@ -987,7 +987,7 @@ function PKChatApp() {
                 title={item.label}
                 className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-colors ${
                   activeTab === item.id
-                    ? 'bg-emerald-600 text-white shadow-sm'
+                    ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                 }`}
               >
@@ -1044,7 +1044,7 @@ function PKChatApp() {
           >
             <Bell className="w-4 h-4" />
             {unreadNotifs > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-blue-500" />
             )}
           </button>
           <button
@@ -1086,7 +1086,7 @@ function PKChatApp() {
             </label>
             <button
               onClick={() => setShowNewChatModal(true)}
-              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-emerald-600"
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-blue-600"
               aria-label="Pesan baru"
             >
               <MessageSquarePlus className="w-5 h-5" />
@@ -1211,7 +1211,7 @@ function PKChatApp() {
                 </label>
                 <button
                   onClick={() => setShowNewChatModal(true)}
-                  className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                  className="p-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-colors"
                   title="Pesan Baru"
                 >
                   <MessageSquarePlus className="w-4 h-4" />
@@ -1228,7 +1228,7 @@ function PKChatApp() {
                   value={chatSearch}
                   onChange={(e) => setChatSearch(e.target.value)}
                   placeholder="Cari percakapan atau pesan..."
-                  className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
@@ -1245,7 +1245,7 @@ function PKChatApp() {
                   onClick={() => setChatFilter(tab.id as any)}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                     chatFilter === tab.id
-                      ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-2xs'
+                      ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                   }`}
                 >
@@ -1258,7 +1258,7 @@ function PKChatApp() {
             <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-slate-100 dark:divide-slate-800/70 pb-4 lg:pb-0">
               {sortedConversations.length === 0 ? (
                 <div className="p-8 text-center">
-                  <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center mb-3">
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center mb-3">
                     <MessageCircle className="w-6 h-6" />
                   </div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1273,7 +1273,7 @@ function PKChatApp() {
                   </p>
                   <button
                     onClick={() => setShowNewChatModal(true)}
-                    className="mt-4 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    className="mt-4 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
                   >
                     Mulai Chat Baru
                   </button>
@@ -1313,7 +1313,7 @@ function PKChatApp() {
                       }}
                       className={`group relative flex items-center transition-colors ${
                         isActive
-                          ? 'bg-emerald-50/80 dark:bg-emerald-950/30'
+                          ? 'bg-blue-50/80 dark:bg-blue-950/30'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                       }`}
                     >
@@ -1338,7 +1338,7 @@ function PKChatApp() {
                           <div className="flex items-center justify-between gap-2 mt-0.5">
                             <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
                               {convTyping.length > 0 ? (
-                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                <span className="text-blue-600 dark:text-blue-400 font-medium">
                                   sedang mengetik...
                                 </span>
                               ) : (
@@ -1350,7 +1350,7 @@ function PKChatApp() {
                               {isMuted && <BellOff className="w-3 h-3 text-slate-400" />}
                               {state?.archived && <Archive className="w-3 h-3 text-slate-400" />}
                               {unread > 0 && (
-                                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center font-mono-num">
+                                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center font-mono-num">
                                   {unread}
                                 </span>
                               )}
@@ -1422,7 +1422,7 @@ function PKChatApp() {
                               }}
                               className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
                             >
-                              <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
+                              <CheckCheck className="w-3.5 h-3.5 text-blue-600" />
                               Tandai Dibaca
                             </button>
                           )}
@@ -1491,19 +1491,19 @@ function PKChatApp() {
                   <PKLogo size={48} showWordmark={false} />
                 </div>
                 <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-                  Selamat Datang di PK Chat
+                  Selamat Datang di DarxChat
                 </h2>
                 <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   Pilih percakapan di sebelah kiri atau tambahkan kontak teman Anda menggunakan @username atau nomor HP persis.
                 </p>
-                <div className="mt-5 flex items-center justify-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                <div className="mt-5 flex items-center justify-center gap-2 text-xs text-blue-700 dark:text-blue-400 font-medium">
                   <Lock className="w-3.5 h-3.5" />
                   <span>Pesan pribadi terenkripsi end-to-end</span>
                 </div>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                   <button
                     onClick={() => setShowNewChatModal(true)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
                   >
                     <MessageSquarePlus className="w-4 h-4" />
                     Mulai Percakapan Baru
@@ -1512,7 +1512,7 @@ function PKChatApp() {
                     onClick={handleOpenSavedMessages}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
                   >
-                    <Bookmark className="w-4 h-4 text-emerald-600" />
+                    <Bookmark className="w-4 h-4 text-blue-600" />
                     Catatan Tersimpan
                   </button>
                 </div>
@@ -1575,14 +1575,14 @@ function PKChatApp() {
                 onClick={() => setActiveTab(item.id)}
                 className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
                   active
-                    ? 'text-emerald-600 dark:text-emerald-400'
+                    ? 'text-blue-600 dark:text-blue-400'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 <div className="relative">
                   {item.icon}
                   {item.badge ? (
-                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center font-mono-num">
+                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center font-mono-num">
                       {item.badge}
                     </span>
                   ) : null}
@@ -1615,9 +1615,9 @@ function PKChatApp() {
                   setActiveTab('communities');
                   setCreateGroupSignal((s) => s + 1);
                 }}
-                className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors"
+                className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100/70 dark:hover:bg-blue-950/70 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors"
               >
-                <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <div className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
                   <Users className="w-3.5 h-3.5" />
                 </div>
                 <span className="truncate">Buat Grup Baru</span>
@@ -1628,7 +1628,7 @@ function PKChatApp() {
                 onClick={handleOpenSavedMessages}
                 className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors"
               >
-                <div className="w-7 h-7 rounded-full bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <div className="w-7 h-7 rounded-full bg-blue-600/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                   <Bookmark className="w-3.5 h-3.5" />
                 </div>
                 <span className="truncate">Catatan Tersimpan</span>
@@ -1661,7 +1661,7 @@ function PKChatApp() {
                 <button
                   type="submit"
                   disabled={addContactLoading || addContactQuery.trim().length < 3}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
                 >
                   {addContactLoading ? '...' : 'Cari'}
                 </button>
@@ -1685,7 +1685,7 @@ function PKChatApp() {
                   <button
                     type="button"
                     onClick={() => handleAddAndOpenChat(addContactResult)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     {contactsByUid[addContactResult.uid] ? 'Chat' : 'Add & Chat'}
@@ -1767,7 +1767,7 @@ function PKChatApp() {
                 {unreadNotifs > 0 && (
                   <button
                     onClick={() => markAllNotificationsRead(myProfile.uid, notifications)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold"
+                    className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-semibold"
                   >
                     Tandai Dibaca
                   </button>
@@ -1804,7 +1804,7 @@ function PKChatApp() {
                       }
                     }}
                     className={`w-full text-left py-3 px-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
-                      !n.isRead ? 'bg-emerald-50/50 dark:bg-emerald-950/20' : ''
+                      !n.isRead ? 'bg-blue-50/50 dark:bg-blue-950/20' : ''
                     }`}
                   >
                     <div className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</div>
@@ -1856,7 +1856,7 @@ function PKChatApp() {
                       }}
                       className="w-full text-left py-3 px-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/40"
                     >
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-blue-600 dark:text-blue-400 font-semibold">
                         <span className="truncate">{msg.senderName} · {convName}</span>
                         <span className="text-slate-400 font-mono-num shrink-0">
                           {formatListTime(msg.createdAt)}
@@ -1893,12 +1893,12 @@ function PKChatApp() {
             onSubmit={handleUnlockApp}
             className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#111820] border border-slate-200 dark:border-slate-800 p-7 space-y-5 text-center shadow-2xl"
           >
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center">
               <Lock className="w-7 h-7" />
             </div>
             <div>
               <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                PK Chat Terkunci
+                DarxChat Terkunci
               </h3>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Masukkan PIN perangkat Anda untuk membuka ruang obrolan @{myProfile.username}.
@@ -1923,7 +1923,7 @@ function PKChatApp() {
             <button
               type="submit"
               disabled={!pinUnlockInput.trim()}
-              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+              className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
             >
               Buka Kunci
             </button>

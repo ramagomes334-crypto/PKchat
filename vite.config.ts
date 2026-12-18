@@ -12,14 +12,14 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['assets/aistudio/images__6__876dff34.jpeg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['darxchat-logo.svg'],
         manifest: {
           id: '/',
-          name: 'PK Chat — Pesan Instan Modern',
-          short_name: 'PK Chat',
+          name: 'DarxChat — Pesan Instan Modern',
+          short_name: 'DarxChat',
           description: 'Aplikasi chatting modern real-time dengan enkripsi end-to-end, grup, status 24 jam, dan panggilan WebRTC.',
           lang: 'id',
-          theme_color: '#059669',
+          theme_color: '#2563eb',
           background_color: '#0B1014',
           display: 'standalone',
           display_override: ['standalone', 'minimal-ui'],
@@ -29,28 +29,21 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
+              src: '/darxchat-logo.svg',
+              sizes: '512x512',
+              type: 'image/svg+xml',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/darxchat-logo.svg',
               sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
+              type: 'image/svg+xml',
               purpose: 'maskable',
             },
-          ],
-        },
+          ],        },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

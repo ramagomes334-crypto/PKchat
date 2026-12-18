@@ -74,6 +74,7 @@ export interface DeviceSession {
 export interface DeviceLock {
   deviceId: string;
   boundUid: string;
+  boundUids?: string[];
   accountHint?: string;
   deviceName: string;
   platform: string;
