@@ -1,0 +1,27 @@
+name: DarxChat CI
+
+on:
+  push:
+    branches:
+      - main
+      - darxchat-two-accounts
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type check
+        run: npm run lint
+      - name: Build web app
+        run: npm run build
