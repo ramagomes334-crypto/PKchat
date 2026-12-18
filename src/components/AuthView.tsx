@@ -37,6 +37,9 @@ import {
   ensurePersistentDeviceId,
   getLocalDeviceLock,
   type LocalDeviceLock,
+  getRememberedDeviceAccounts,
+  rememberDeviceAccount,
+  type RememberedDeviceAccount,
 } from '../lib/deviceProtocol';
 import { ensureE2EEKeyPair } from '../lib/e2ee';
 import { Avatar, PKLogo } from './PKLogo';
@@ -81,9 +84,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [photoURL, setPhotoURL] = useState(firebaseUser?.photoURL || '');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [localLock, setLocalLock] = useState<LocalDeviceLock | null>(null);
+  const [rememberedAccounts, setRememberedAccounts] = useState<RememberedDeviceAccount[]>([]);
 
   useEffect(() => {
     ensurePersistentDeviceId().catch(() => {});
+    setRememberedAccounts(getRememberedDeviceAccounts());
     getLocalDeviceLock()
       .then((lock) => setLocalLock(lock))
       .catch(() => {});
@@ -154,7 +159,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       const res = await signInWithPopup(auth, googleAuthProvider);
       const lockCheck = await checkDeviceLockConflict(res.user.uid);
       if (lockCheck.conflict) {
-        const msg = `Batas 2 Akun per Perangkat: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`;
+        const msg = `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`;
         const profileSnap = await getDoc(doc(db, 'users', res.user.uid)).catch(() => null);
         if (!profileSnap?.exists()) {
           await deleteUser(res.user).catch(() => {});
@@ -162,6 +167,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         await signOut(auth).catch(() => {});
         throw new DeviceProtocolError(msg, lockCheck.accountHint);
       }
+      setRememberedAccounts(rememberDeviceAccount({ uid: res.user.uid, identifier: res.user.email || '', displayName: res.user.displayName || res.user.email || 'Akun Google', photoURL: res.user.photoURL || '' }));
       showToast('Berhasil masuk dengan akun Google', 'success');
     } catch (err: any) {
       if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
@@ -216,6 +222,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             e2eePublicKey,
             otpVerified: true,
           });
+          setRememberedAccounts(rememberDeviceAccount({ uid: cred.user.uid, identifier: cleanUser, displayName: finalName }));
           showToast(`Selamat datang, @${cleanUser}!`, 'success');
           onOnboardingComplete();
         } catch (profileErr: any) {
@@ -232,10 +239,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
           await deleteUser(cred.user).catch(() => {});
           await signOut(auth).catch(() => {});
           throw new DeviceProtocolError(
-            `Batas 2 Akun per Perangkat: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
+            `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`,
             lockCheck.accountHint
           );
         }
+        setRememberedAccounts(rememberDeviceAccount({ uid: cred.user.uid, identifier: identifier.trim(), displayName: cred.user.displayName || identifier.trim() }));
         await sendEmailVerification(cred.user);
         showToast('Akun dibuat. Silakan verifikasi email Anda lalu lengkapi profil.', 'success');
       } else {
@@ -259,7 +267,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
             lockCheck.accountHint
           );
         }
-        showToast('Berhasil masuk ke PK Chat', 'success');
+        const savedIdentifier = loginEmail.endsWith('@pkchat.local') ? loginEmail.replace('@pkchat.local', '') : loginEmail;
+        setRememberedAccounts(rememberDeviceAccount({ uid: cred.user.uid, identifier: savedIdentifier, displayName: cred.user.displayName || savedIdentifier, photoURL: cred.user.photoURL || '' }));
+        showToast('Berhasil masuk ke DarxChat', 'success');
       }
     } catch (err: any) {
       if (err?.code === 'auth/operation-not-allowed') {
@@ -720,9 +730,34 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <div className="mb-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 p-2.5 text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed flex items-start gap-2">
               <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <strong>Batas 2 Akun per Perangkat:</strong> Perangkat ini menyimpan salah satu akun: {' '}
-                <strong>{localLock.accountHint || 'terdaftar'}</strong>. Pendaftaran atau login akun lain di perangkat ini akan ditolak.
+                <strong>Batas 2 akun per perangkat.</strong> Maksimal dua akun DarxChat dapat digunakan pada perangkat ini.
               </span>
+            </div>
+          )}
+
+          {rememberedAccounts.length > 0 && authTab === 'login' && (
+            <div className="mb-4 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Akun tersimpan di perangkat (maks. 2)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {rememberedAccounts.map((account) => (
+                  <button
+                    key={account.uid}
+                    type="button"
+                    onClick={() => {
+                      setIdentifier(account.identifier);
+                      setAuthTab('login');
+                    }}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {account.displayName || account.identifier}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">
+                Pilih akun untuk mengisi username/email. Kata sandi tetap harus dimasukkan dan tidak disimpan aplikasi.
+              </p>
             </div>
           )}
 
