@@ -53,7 +53,7 @@ jobs:
 
           path = Path("android/app/src/main/AndroidManifest.xml")
           content = path.read_text()
-          match = re.search(r"<manifest\\b[^>]*>", content)
+          match = re.search(r"<manifest\b[^>]*>", content)
           if not match:
               raise SystemExit("AndroidManifest.xml has no opening <manifest> tag")
 
