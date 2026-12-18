@@ -1,4 +1,4 @@
-import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import type { DeviceLock } from '../types/chat';
 
@@ -348,50 +348,46 @@ export async function clearLocalDeviceLock(): Promise<void> {
 }
 
 /**
- * Checks if the current device is already bound to a different active PK Chat account.
- * Does NOT create a lock if unlocked (safe before onboarding completes).
+ * Reads the server-side account bindings for this device.
+ * A device may be linked to at most two distinct accounts.
  */
+function getBoundUids(data: DeviceLock & { boundUids?: string[] }): string[] {
+  const values = Array.isArray(data.boundUids) ? data.boundUids : data.boundUid ? [data.boundUid] : [];
+  return [...new Set(values.filter((value) => typeof value === 'string' && value.length > 0))];
+}
+
 export async function checkDeviceLockConflict(uid: string): Promise<{
   conflict: boolean;
   deviceId: string;
   boundUid?: string;
   accountHint?: string;
+  boundUids?: string[];
 }> {
   const deviceId = await ensurePersistentDeviceId();
   const lockRef = doc(db, 'deviceLocks', deviceId);
-
   try {
     const lockSnap = await getDoc(lockRef);
-    if (!lockSnap.exists()) {
-      return { conflict: false, deviceId };
-    }
-
-    const data = lockSnap.data() as DeviceLock;
-    if (data.boundUid === uid) {
+    if (!lockSnap.exists()) return { conflict: false, deviceId, boundUids: [] };
+    const data = lockSnap.data() as DeviceLock & { boundUids?: string[] };
+    const boundUids = getBoundUids(data);
+    if (boundUids.includes(uid)) {
       await setLocalDeviceLock({ uid, accountHint: data.accountHint || '' });
-      return { conflict: false, deviceId, boundUid: uid, accountHint: data.accountHint };
+      return { conflict: false, deviceId, boundUid: uid, accountHint: data.accountHint, boundUids };
     }
-
-    // Verify whether the bound account still exists in /users
-    const boundUserSnap = await getDoc(doc(db, 'users', data.boundUid));
-    if (boundUserSnap.exists()) {
-      const hint = data.accountHint || '';
-      await setLocalDeviceLock({ uid: data.boundUid, accountHint: hint });
-      return { conflict: true, deviceId, boundUid: data.boundUid, accountHint: hint };
+    if (boundUids.length >= 2) {
+      const otherUid = boundUids[0];
+      await setLocalDeviceLock({ uid: otherUid, accountHint: data.accountHint || '' });
+      return { conflict: true, deviceId, boundUid: otherUid, accountHint: data.accountHint || 'akun lain', boundUids };
     }
-
-    // Bound user was deleted or database was wiped -> release stale lock
-    await deleteDoc(lockRef).catch(() => {});
-    await clearLocalDeviceLock();
-    return { conflict: false, deviceId };
+    return { conflict: false, deviceId, boundUid: boundUids[0], accountHint: data.accountHint, boundUids };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `deviceLocks/${deviceId}`);
   }
 }
 
 /**
- * Enforces the 1-Device-1-Account protocol in Firestore and binds this deviceId exclusively to `uid`.
- * Throws DeviceProtocolError if another active account owns this device.
+ * Atomically binds an account to this device. The Firestore transaction and
+ * security rules enforce a maximum of two unique account UIDs per device.
  */
 export async function verifyAndBindDeviceLock(
   uid: string,
@@ -402,60 +398,57 @@ export async function verifyAndBindDeviceLock(
   const info = getDeviceInfoFromBrowser(deviceId);
   const lockRef = doc(db, 'deviceLocks', deviceId);
   const hint = maskAccountHint(username, email);
-
-  const lockSnap = await getDoc(lockRef);
-  if (lockSnap.exists()) {
-    const data = lockSnap.data() as DeviceLock;
-    if (data.boundUid !== uid) {
-      const boundUserSnap = await getDoc(doc(db, 'users', data.boundUid));
-      if (boundUserSnap.exists()) {
-        const existingHint = data.accountHint || '';
-        await setLocalDeviceLock({ uid: data.boundUid, accountHint: existingHint });
+  try {
+    const finalHint = await runTransaction(db, async (transaction) => {
+      const lockSnap = await transaction.get(lockRef);
+      if (!lockSnap.exists()) {
+        transaction.set(lockRef, {
+          deviceId,
+          boundUid: uid,
+          boundUids: [uid],
+          accountHint: hint,
+          deviceName: info.deviceName,
+          platform: info.platform,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return hint;
+      }
+      const data = lockSnap.data() as DeviceLock & { boundUids?: string[] };
+      const boundUids = getBoundUids(data);
+      if (boundUids.includes(uid)) {
+        const nextHint = hint !== 'akun terdaftar' ? hint : data.accountHint || hint;
+        transaction.update(lockRef, {
+          boundUids,
+          accountHint: nextHint,
+          deviceName: info.deviceName,
+          platform: info.platform,
+          updatedAt: serverTimestamp(),
+        });
+        return nextHint;
+      }
+      if (boundUids.length >= 2) {
         throw new DeviceProtocolError(
-          `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat permanen ke akun ${existingHint || 'lain'}. Satu perangkat hanya dapat dipakai untuk 1 akun PK Chat.`,
-          existingHint
+          `Batas 2 akun per perangkat tercapai. Hapus salah satu akun dari perangkat ini sebelum menambahkan akun lain.`,
+          data.accountHint || ''
         );
       }
-      // Stale lock (user was deleted/wiped) -> remove before claiming
-      await deleteDoc(lockRef);
-    } else {
-      // Same bound UID: refresh metadata
-      const finalHint = hint !== 'akun terdaftar' ? hint : data.accountHint || hint;
-      await updateDoc(lockRef, {
-        accountHint: finalHint,
+      const nextUids = [...boundUids, uid];
+      transaction.update(lockRef, {
+        boundUids: nextUids,
+        accountHint: data.accountHint || hint,
         deviceName: info.deviceName,
         platform: info.platform,
         updatedAt: serverTimestamp(),
-      }).catch(() => {});
-      await setLocalDeviceLock({ uid, accountHint: finalHint });
-      return { deviceId, accountHint: finalHint };
-    }
-  }
-
-  try {
-    await setDoc(lockRef, {
-      deviceId,
-      boundUid: uid,
-      accountHint: hint,
-      deviceName: info.deviceName,
-      platform: info.platform,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      });
+      return hint;
     });
-    await setLocalDeviceLock({ uid, accountHint: hint });
-    return { deviceId, accountHint: hint };
+    await setLocalDeviceLock({ uid, accountHint: finalHint });
+    return { deviceId, accountHint: finalHint };
   } catch (err: any) {
-    // Re-check in case of concurrent tab race
-    const raceSnap = await getDoc(lockRef).catch(() => null);
-    if (raceSnap?.exists() && raceSnap.data().boundUid !== uid) {
-      const raceHint = raceSnap.data().accountHint || '';
-      await setLocalDeviceLock({ uid: raceSnap.data().boundUid, accountHint: raceHint });
-      throw new DeviceProtocolError(
-        `Protokol 1 Perangkat 1 Akun: Perangkat ini sudah terikat ke akun ${raceHint || 'lain'}.`,
-        raceHint
-      );
-    }
+    if (err instanceof DeviceProtocolError) throw err;
     handleFirestoreError(err, OperationType.WRITE, `deviceLocks/${deviceId}`);
+    throw err;
   }
 }
 
@@ -463,12 +456,25 @@ export async function releaseDeviceLockOnAccountDelete(uid: string): Promise<voi
   const deviceId = await ensurePersistentDeviceId();
   try {
     const lockRef = doc(db, 'deviceLocks', deviceId);
-    const snap = await getDoc(lockRef);
-    if (snap.exists() && snap.data().boundUid === uid) {
-      await deleteDoc(lockRef);
-    }
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(lockRef);
+      if (!snap.exists()) return;
+      const data = snap.data() as DeviceLock & { boundUids?: string[] };
+      const boundUids = getBoundUids(data);
+      if (!boundUids.includes(uid)) return;
+      const remaining = boundUids.filter((boundUid) => boundUid !== uid);
+      if (remaining.length === 0) {
+        transaction.delete(lockRef);
+      } else {
+        transaction.update(lockRef, {
+          boundUids: remaining,
+          boundUid: remaining[0],
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
   } catch {
-    // Ignore if lock doesn't exist or already deleted
+    // Ignore if lock doesn't exist or is already released.
   }
   await clearLocalDeviceLock();
 }
