@@ -71,12 +71,16 @@ jobs:
           PY
       - name: Apply DarxChat launcher icon
         run: |
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet pillow cairosvg
           python3 - <<'PY'
           from pathlib import Path
           from PIL import Image
 
-          source = Image.open("public/darxchat-logo.webp").convert("RGBA")
+          import cairosvg
+          import io
+          svg = Path("public/darxchat-logo.svg").read_bytes()
+          png = cairosvg.svg2png(bytestring=svg, output_width=512, output_height=512)
+          source = Image.open(io.BytesIO(png)).convert("RGBA")
           root = Path("android/app/src/main/res")
           sizes = {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}
           for density,size in sizes.items():
