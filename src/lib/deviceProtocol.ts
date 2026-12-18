@@ -441,7 +441,8 @@ export async function verifyAndBindDeviceLock(
 
 export async function releaseDeviceLockOnAccountDelete(uid: string): Promise<void> {
   const deviceId = await ensurePersistentDeviceId();
-  await supabase.rpc('release_device_account', { p_device_id: deviceId }).catch(() => {});
+  const { error } = await supabase.rpc('release_device_account', { p_device_id: deviceId });
+  if (error) console.warn('Gagal melepas akun perangkat di Supabase:', error.message);
   const local = getLocalDeviceLockSync();
   if (local?.uid === uid) await clearLocalDeviceLock();
 }
