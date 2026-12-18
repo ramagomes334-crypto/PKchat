@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['assets/aistudio/images__6__876dff34.jpeg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['darxchat-logo.webp'],
         manifest: {
           id: '/',
           name: 'DarxChat — Pesan Instan Modern',
@@ -29,19 +29,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
+              src: '/darxchat-logo.webp',
               sizes: '512x512',
-              type: 'image/png',
+              type: 'image/webp',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/darxchat-logo.webp',
+              sizes: '512x512',
+              type: 'image/webp',
+              purpose: 'any',
+            },
+            {
+              src: '/darxchat-logo.webp',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
