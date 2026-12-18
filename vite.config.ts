@@ -38,19 +38,12 @@ export default defineConfig(() => {
               src: '/darxchat-logo.webp',
               sizes: '512x512',
               type: 'image/webp',
-              purpose: 'any',
-            },
-            {
-              src: '/darxchat-logo.webp',
-              sizes: '512x512',
-              type: 'image/png',
               purpose: 'maskable',
             },
-          ],
-        },
+          ],        },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
