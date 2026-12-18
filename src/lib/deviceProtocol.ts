@@ -4,6 +4,7 @@ import type { DeviceLock } from '../types/chat';
 
 const DEVICE_ID_KEY = 'pk_chat_device_id';
 const DEVICE_LOCK_KEY = 'pk_chat_device_lock';
+const SAVED_ACCOUNTS_KEY = 'darxchat_saved_accounts';
 const IDB_NAME = 'pk_chat_protocol_db';
 const IDB_STORE = 'kv';
 const CACHE_NAME = 'pk-chat-device-protocol';
@@ -13,6 +14,39 @@ const CACHE_LOCK_URL = '/__pk_device_lock__';
 export interface LocalDeviceLock {
   uid: string;
   accountHint: string;
+}
+
+export interface RememberedDeviceAccount {
+  uid: string;
+  identifier: string;
+  displayName: string;
+  photoURL?: string;
+}
+
+/** Store account labels only. Passwords and authentication tokens are never stored here. */
+export function getRememberedDeviceAccounts(): RememberedDeviceAccount[] {
+  try {
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.uid === 'string' && typeof item.identifier === 'string')
+      .slice(0, 2);
+  } catch {
+    return [];
+  }
+}
+
+export function rememberDeviceAccount(account: RememberedDeviceAccount): RememberedDeviceAccount[] {
+  const accounts = getRememberedDeviceAccounts().filter((item) => item.uid !== account.uid);
+  const next = [account, ...accounts].slice(0, 2);
+  try {
+    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+  } catch {
+    // Remembering an account is optional if storage is unavailable.
+  }
+  return next;
 }
 
 export class DeviceProtocolError extends Error {
