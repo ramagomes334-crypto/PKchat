@@ -263,7 +263,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         if (lockCheck.conflict) {
           await signOut(auth).catch(() => {});
           throw new DeviceProtocolError(
-            `Batas 2 Akun per Perangkat: Perangkat ini sudah terikat permanen ke akun ${lockCheck.accountHint || 'lain'}.`,
+            `Batas 2 akun per perangkat sudah tercapai. Perangkat ini sudah memakai dua akun DarxChat.`,
             lockCheck.accountHint
           );
         }
@@ -619,7 +619,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <Lock className="w-5 h-5 text-emerald-200 mb-2" />
             <div className="text-sm font-semibold">Sinkron Web &amp; Mobile</div>
             <p className="text-xs text-emerald-100/80 mt-1">
-              Satu akun aman untuk browser desktop, tablet, dan Android PWA.
+              Sinkronisasi chat di browser desktop, tablet, dan Android.
             </p>
           </div>
         </div>
