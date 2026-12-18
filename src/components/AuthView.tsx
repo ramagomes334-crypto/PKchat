@@ -77,7 +77,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [usernameAvailable, setUsernameAvailable] = useState<boolean | null>(null);
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [displayName, setDisplayName] = useState(firebaseUser?.displayName || '');
-  const [bio, setBio] = useState('Tersedia di PK Chat');
+  const [bio, setBio] = useState('Tersedia di DarxChat');
   const [phone, setPhone] = useState('');
   const [phoneSearchable, setPhoneSearchable] = useState(true);
   const [accountPin, setAccountPin] = useState('');
@@ -215,7 +215,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             email: '',
             username: cleanUser,
             displayName: finalName,
-            bio: 'Tersedia di PK Chat',
+            bio: 'Tersedia di DarxChat',
             phone: '',
             phoneSearchable: false,
             photoURL: '',
@@ -361,7 +361,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         otpVerified: Boolean(firebaseUser.emailVerified || isLocalUsernameAcct),
       });
 
-      showToast('Profil PK Chat siap digunakan!', 'success');
+      showToast('Profil DarxChat siap digunakan!', 'success');
       onOnboardingComplete();
     } catch (err: any) {
       showToast(err?.message || 'Gagal menyimpan profil', 'error');
@@ -406,7 +406,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <div className="space-y-5">
               <div>
                 <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-                  Lengkapi Profil PK Chat
+                  Lengkapi Profil DarxChat
                 </h1>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
                   Pilih username unik dan atur informasi tampilan Anda sebelum mulai berkirim pesan.
@@ -445,13 +445,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       value={username}
                       onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
                       placeholder="contoh: budi_santoso"
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                     <div className="absolute right-3 top-1/2 -translate-y-1/2">
                       {checkingUsername ? (
                         <span className="text-xs text-slate-400">...</span>
                       ) : usernameAvailable === true ? (
-                        <Check className="w-4 h-4 text-emerald-600" />
+                        <Check className="w-4 h-4 text-blue-600" />
                       ) : usernameAvailable === false ? (
                         <X className="w-4 h-4 text-rose-500" />
                       ) : null}
@@ -474,7 +474,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="Nama lengkap atau panggilan"
                       maxLength={80}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
                 </div>
@@ -489,7 +489,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     onChange={(e) => setBio(e.target.value)}
                     placeholder="Tulis status singkat Anda"
                     maxLength={240}
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
 
@@ -505,7 +505,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="08123456789"
-                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                   </div>
@@ -521,7 +521,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                         value={accountPin}
                         onChange={(e) => setAccountPin(e.target.value)}
                         placeholder="Min. 6 karakter"
-                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                   </div>
@@ -532,7 +532,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     type="checkbox"
                     checked={phoneSearchable}
                     onChange={(e) => setPhoneSearchable(e.target.checked)}
-                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                   />
                   Izinkan teman menemukan akun saya menggunakan nomor HP
                 </label>
@@ -579,9 +579,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
               <button
                 onClick={handleCompleteOnboarding}
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
               >
-                {loading ? 'Menyimpan Profil...' : 'Simpan & Masuk ke PK Chat'}
+                {loading ? 'Menyimpan Profil...' : 'Simpan & Masuk ke DarxChat'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -593,32 +593,32 @@ export const AuthView: React.FC<AuthViewProps> = ({
   return (
     <div className="h-dvh w-full overflow-hidden bg-slate-50 dark:bg-[#0B1014] flex flex-col lg:flex-row">
       {/* Showcase Column */}
-      <div className="hidden lg:flex lg:w-[48%] bg-emerald-700 dark:bg-[#0D1F18] text-white p-12 flex-col justify-between relative overflow-hidden">
+      <div className="hidden lg:flex lg:w-[48%] bg-blue-700 dark:bg-[#0D1F18] text-white p-12 flex-col justify-between relative overflow-hidden">
         <div className="relative z-10">
           <div className="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/10 backdrop-blur-sm">
             <PKLogo size={32} showWordmark={false} />
-            <span className="font-display font-bold text-lg tracking-tight">PK Chat</span>
+            <span className="font-display font-bold text-lg tracking-tight">DarxChat</span>
           </div>
           <h1 className="mt-10 font-display text-4xl font-bold leading-tight text-balance max-w-md">
             Komunikasi instan yang cepat, bersih, dan terenkripsi.
           </h1>
-          <p className="mt-4 text-emerald-100/90 text-base leading-relaxed max-w-md">
+          <p className="mt-4 text-blue-100/90 text-base leading-relaxed max-w-md">
             Terhubung dengan teman, keluarga, dan komunitas melalui pesan real-time, grup kolaboratif, status 24 jam, serta panggilan suara dan video HD.
           </p>
         </div>
 
         <div className="relative z-10 grid grid-cols-2 gap-4 max-w-md">
           <div className="rounded-2xl bg-white/10 backdrop-blur-sm p-4">
-            <ShieldCheck className="w-5 h-5 text-emerald-200 mb-2" />
+            <ShieldCheck className="w-5 h-5 text-blue-200 mb-2" />
             <div className="text-sm font-semibold">End-to-End Encrypted</div>
-            <p className="text-xs text-emerald-100/80 mt-1">
+            <p className="text-xs text-blue-100/80 mt-1">
               Kunci ECDH P-256 &amp; AES-GCM untuk percakapan pribadi Anda.
             </p>
           </div>
           <div className="rounded-2xl bg-white/10 backdrop-blur-sm p-4">
-            <Lock className="w-5 h-5 text-emerald-200 mb-2" />
+            <Lock className="w-5 h-5 text-blue-200 mb-2" />
             <div className="text-sm font-semibold">Sinkron Web &amp; Mobile</div>
-            <p className="text-xs text-emerald-100/80 mt-1">
+            <p className="text-xs text-blue-100/80 mt-1">
               Sinkronisasi chat di browser desktop, tablet, dan Android.
             </p>
           </div>
@@ -634,7 +634,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
           <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
             {authTab === 'login'
-              ? 'Masuk ke PK Chat'
+              ? 'Masuk ke DarxChat'
               : authTab === 'register'
               ? 'Buat Akun Baru'
               : 'Reset Kata Sandi'}
@@ -699,7 +699,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 onClick={() => setRegisterMode('username')}
                 className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-colors ${
                   registerMode === 'username'
-                    ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                 }`}
               >
@@ -710,7 +710,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 onClick={() => setRegisterMode('email')}
                 className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-colors ${
                   registerMode === 'email'
-                    ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                 }`}
               >
@@ -727,8 +727,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
           )}
 
           {localLock && !deviceLockError && !providerHint && (
-            <div className="mb-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 p-2.5 text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed flex items-start gap-2">
-              <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="mb-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 p-2.5 text-[11px] text-blue-900 dark:text-blue-200 leading-relaxed flex items-start gap-2">
+              <Lock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
               <span>
                 <strong>Batas 2 akun per perangkat.</strong> Maksimal dua akun DarxChat dapat digunakan pada perangkat ini.
               </span>
@@ -778,7 +778,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       value={regUsername}
                       onChange={(e) => setRegUsername(sanitizeUsername(e.target.value))}
                       placeholder="contoh: budi_santoso"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
                   <p className="mt-1 text-[11px] text-slate-400">
@@ -798,8 +798,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       maxLength={80}
                       value={regDisplayName}
                       onChange={(e) => setRegDisplayName(e.target.value)}
-                      placeholder="Nama Anda di PK Chat"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      placeholder="Nama Anda di DarxChat"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
                 </div>
@@ -821,7 +821,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder={authTab === 'login' ? 'username atau nama@email.com' : 'nama@email.com'}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
@@ -841,7 +841,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimal 6 karakter"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
@@ -850,12 +850,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors shadow-sm"
+              className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors shadow-sm"
             >
               {loading
                 ? 'Memproses...'
                 : authTab === 'login'
-                ? 'Masuk ke PK Chat'
+                ? 'Masuk ke DarxChat'
                 : authTab === 'register'
                 ? registerMode === 'username'
                   ? 'Daftar dengan Username'
