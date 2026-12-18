@@ -49,10 +49,14 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
+
           path = Path("android/app/src/main/AndroidManifest.xml")
           content = path.read_text()
-          marker = "<manifest"
-          index = content.find(">")
+          match = re.search(r"<manifest\\b[^>]*>", content)
+          if not match:
+              raise SystemExit("AndroidManifest.xml has no opening <manifest> tag")
+
           permissions = """
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.CAMERA" />
@@ -62,7 +66,7 @@ jobs:
               <uses-feature android:name="android.hardware.microphone" android:required="false" />
           """
           if "android.permission.RECORD_AUDIO" not in content:
-              content = content[:index + 1] + permissions + content[index + 1:]
+              content = content[:match.end()] + permissions + content[match.end():]
               path.write_text(content)
           PY
       - name: Sync Capacitor
