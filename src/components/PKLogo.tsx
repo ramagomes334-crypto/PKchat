@@ -11,7 +11,7 @@ export const PKLogo: React.FC<{ size?: number; showWordmark?: boolean }> = ({
         className="shrink-0 rounded-xl overflow-hidden bg-[#f2f3f5] border border-slate-200/80 dark:border-slate-700/80 shadow-sm flex items-center justify-center"
       >
         <img
-          src="/darxchat-logo.webp"
+          src="/darxchat-logo.svg"
           alt="DarxChat Logo"
           className="w-full h-full object-contain"
         />
